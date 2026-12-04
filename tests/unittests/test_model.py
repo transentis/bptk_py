@@ -215,19 +215,6 @@ class Test_Model(unittest.TestCase):
                                              equations=["converter"], backend=backend)
             self.assertEqual(results.loc[5.0].tolist(), [30.0], backend)
 
-    def test_a_restored_cache_is_cleared_by_the_next_reset(self):
-        from BPTK_Py.scenariomanager.scenario import SimulationScenario
-
-        model = Model(starttime=0.0, stoptime=1.0, dt=1.0, name="restored")
-        model.constant("c").equation = 1.0
-        scenario = SimulationScenario(dictionary={}, name="s", model=model, scenario_manager_name="m")
-
-        scenario._set_cache({"c": {0.0: 99.0}})
-        self.assertEqual(model.memoize("c", 0.0), 99.0)
-
-        model.reset_cache()
-        self.assertEqual(model.memoize("c", 0.0), 1.0)
-
     def test_agent_ids(self):
         model = Model()
 
@@ -972,3 +959,58 @@ class Test_LookupPoints(unittest.TestCase):
     def test_a_plotted_table_is_sorted_too(self):
         frame = lookup_data(self.lookup_model([[10, 100], [0, 0], [5, 50]]), "tab")
         self.assertEqual(list(frame.index), [0, 5, 10])
+
+
+class TestRunning:
+    """A model computes in an active run context and is left as it was."""
+
+    @staticmethod
+    def model():
+        model = Model(starttime=0, stoptime=3, dt=1, name="m")
+        c = model.constant("c")
+        c.equation = 1.0
+        s = model.stock("s")
+        s.initial_value = 0.0
+        f = model.flow("f")
+        f.equation = c * sd.lookup(sd.time(), "tbl")
+        s.equation = f
+        model.points["tbl"] = [[0, 1], [10, 1]]
+        return model
+
+    @staticmethod
+    def context(**overrides):
+        from BPTK_Py.scenariomanager.run_context import RunContext
+        values = {"starttime": 0.0, "stoptime": 3.0, "dt": 1.0, "constants": {}, "points": {}}
+        values.update(overrides)
+        return RunContext(**values)
+
+    def test_the_context_wins_and_the_model_keeps_its_own(self):
+        model = self.model()
+        context = self.context(starttime=1.0, dt=0.5, constants={"c": 2.0}, points={"tbl": [[0, 3], [10, 3]]})
+        with model.running(context):
+            assert (model.starttime, model.dt) == (1.0, 0.5)
+            assert model.memoize("f", 1.0) == 6.0
+        assert (model.starttime, model.dt) == (0.0, 1.0)
+        assert model.memo["f"] == {}
+        assert "f" in context.memo
+        assert model.memoize("f", 1.0) == 1.0
+
+    def test_a_nested_context_gives_way_to_the_outer_one(self):
+        model = self.model()
+        outer, inner = self.context(constants={"c": 2.0}), self.context(constants={"c": 5.0})
+        with model.running(outer):
+            with model.running(inner):
+                assert model.memoize("c", 0.0) == 5.0
+            assert model.memoize("c", 0.0) == 2.0
+        assert model.memoize("c", 0.0) == 1.0
+
+    @pytest.mark.requires_threads
+    def test_another_thread_does_not_see_the_context(self):
+        model = self.model()
+        seen = []
+        with model.running(self.context(dt=0.25)):
+            thread = threading.Thread(target=lambda: seen.append(model.dt))
+            thread.start()
+            thread.join()
+            assert model.dt == 0.25
+        assert seen == [1.0]

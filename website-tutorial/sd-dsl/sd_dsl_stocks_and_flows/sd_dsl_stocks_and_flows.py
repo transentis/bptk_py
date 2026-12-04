@@ -172,7 +172,6 @@ def _(delivery_slider, mo, sales_slider, scrap_slider, warehouse_bptk):
     scenario.constants["delivery_rate"] = delivery_slider.value
     scenario.constants["sales_demand"] = sales_slider.value
     scenario.constants["scrap_demand"] = scrap_slider.value
-    warehouse_bptk.reset_scenario_cache(scenario_manager="warehouse", scenario="interactive")
 
     def plot(equations, names, title):
         return warehouse_bptk.plot_scenarios(
@@ -238,11 +237,12 @@ def _(mo):
 
     The limit is a rate. With a smaller `dt` the same stock supports larger outflows for a shorter time; what leaves within one timestep never exceeds what the stock held plus what arrived.
 
-    Three rules come with it:
+    Four rules come with it:
 
     - **A non-negative stock needs its lists.** A stock whose equation was written directly raises an error when it is made non-negative, and writing the equation of a non-negative stock raises as well.
     - **An outflow that depends on another outflow of the same stock comes after it.** The other way round it would have to wait for itself; the error names both flows.
     - **An inflow that depends on an outflow of the same stock does not count** towards what the outflows may take. Only the stock's content does, as in Stella.
+    - **A flow that gives NaN makes the outflows served after it NaN** - what is left for them is not known. Those served before it keep their value; from the next timestep the stock is NaN, and so is every outflow.
     """)
     return
 
@@ -361,7 +361,6 @@ def _(mo, returns_bptk, returns_slider, transfer_slider):
     returns_scenario = returns_bptk.get_scenario("returns", "interactive")
     returns_scenario.constants["returns_rate"] = returns_slider.value
     returns_scenario.constants["transfer_rate"] = transfer_slider.value
-    returns_bptk.reset_scenario_cache(scenario_manager="returns", scenario="interactive")
 
     mo.vstack([
         mo.hstack([returns_slider, transfer_slider]),
@@ -467,7 +466,6 @@ def _(cohort_bptk, mo, mortality_slider, years_slider):
     cohort_scenario = cohort_bptk.get_scenario("cohorts", "interactive")
     cohort_scenario.constants["years"] = years_slider.value
     cohort_scenario.constants["mortality"] = mortality_slider.value
-    cohort_bptk.reset_scenario_cache(scenario_manager="cohorts", scenario="interactive")
 
     def cohort_plot(equations, names, title):
         return cohort_bptk.plot_scenarios(
@@ -563,7 +561,6 @@ def _(mo):
 def _(belts_bptk, mo, transit_slider):
     belts_scenario = belts_bptk.get_scenario("belts", "interactive")
     belts_scenario.constants["later_transit"] = transit_slider.value
-    belts_bptk.reset_scenario_cache(scenario_manager="belts", scenario="interactive")
 
     mo.vstack([
         transit_slider,

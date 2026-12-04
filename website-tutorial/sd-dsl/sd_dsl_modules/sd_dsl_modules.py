@@ -166,7 +166,6 @@ def _(mo):
 @app.cell
 def _(demand_slider, shop_bptk):
     shop_bptk.get_scenario("smShop", "interactive").constants["shop.demand"] = demand_slider.value
-    shop_bptk.reset_scenario_cache(scenario_manager="smShop", scenario="interactive")
     shop_bptk.plot_scenarios(
         scenario_managers=["smShop"],
         scenarios=["interactive"],

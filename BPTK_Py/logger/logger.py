@@ -19,6 +19,12 @@ logmodes = ["logfile"]
 # Logfire adapter support
 logfire_adapter = None
 logfire_enabled = False
+# The configuration Logfire was set up with in this process, or None if it never was.
+# `logfire.configure()` replaces the global tracer provider and shuts the previous one's
+# processors down, so calling it a second time breaks spans still open on the first - and
+# a server builds a bptk() per request. So Logfire is configured once per process: a
+# second call with the same configuration only re-enables, a different one is ignored.
+_process_logfire_config = None
 
 try:
     from .logfire_adapter import LogfireAdapter, LOGFIRE_AVAILABLE
@@ -51,7 +57,7 @@ def configure_logfire(**logfire_config):
         >>> import BPTK_Py.logger.logger as logmod
         >>> logmod.configure_logfire(project_name="my_bptk_project")
     """
-    global logfire_adapter, logfire_enabled
+    global logfire_adapter, logfire_enabled, _process_logfire_config
 
     if not LOGFIRE_AVAILABLE:
         # Calling this is an explicit request for Logfire, so returning False
@@ -62,9 +68,20 @@ def configure_logfire(**logfire_config):
                 myfile.write(f"{datetime.datetime.now()}, [WARN] {OBSERVABILITY_EXTRA_HINT}\n")
         raise ImportError(OBSERVABILITY_EXTRA_HINT)
 
+    # Already configured in this process. Reconfiguring would shut down the running
+    # exporter, so the first configuration stands: the same one only re-enables (after a
+    # disable_logfire), a different one is kept out with a warning.
+    if _process_logfire_config is not None:
+        if logfire_config != _process_logfire_config:
+            log("[WARN] Logfire is already configured for this process; keeping the first "
+                "configuration and ignoring the new one.")
+        logfire_enabled = True
+        return True
+
     try:
         logfire_adapter = LogfireAdapter(**logfire_config)
         logfire_enabled = True
+        _process_logfire_config = dict(logfire_config)
         log("[INFO] Logfire logging enabled successfully")
         return True
     except Exception as e:

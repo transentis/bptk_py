@@ -25,6 +25,7 @@ def bptk_factory():
     stock.equation=flow
     flow.equation=constant
     constant.equation=1.0
+    model.points["point"] = [[0, 0.0], [1, 1.0]]
 
     scenario_manager1={
         "firstManager":{
@@ -194,6 +195,24 @@ def test_healthy_resource(app, client):
     response = client.get('/healthy')
     assert response.status_code ==  200
     assert response.data == b"<h1>BPTK Health Check</h1>"
+
+
+def test_a_session_refuses_a_name_the_model_does_not_have_with_400(client):
+    """At begin-session and at run-step alike; a refused step leaves the session where it was."""
+    headers = {"Authorization": f"Bearer {token}"}
+    instance = client.post('/start-instance', headers=headers).get_json()["instance_uuid"]
+    session = {"scenario_managers": ["firstManager"], "scenarios": ["1"], "equations": ["stock"]}
+    wrong = {"firstManager": {"1": {"constants": {"constnt": 2.0}}}}
+
+    response = client.post(f'/{instance}/begin-session', json={**session, "settings": wrong}, headers=headers)
+    assert response.status_code == 400
+    assert "did you mean 'constant'?" in response.get_json()["error"]
+
+    client.post(f'/{instance}/begin-session', json=session, headers=headers)
+    assert client.post(f'/{instance}/run-step', json={"settings": wrong}, headers=headers).status_code == 400
+    response = client.post(f'/{instance}/run-step', headers=headers)
+    assert response.status_code == 200
+    assert response.get_json() == {"firstManager": {"1": {"stock": {"1.0": 0.0}}}}
 
 
 def test_run_resource(app, client):
@@ -2318,3 +2337,69 @@ def test_execute_applies_a_constant_override_to_a_bracketed_name(empty_app, empt
     base = data["base"]["headcount[junior]"]["10.0"]
     frozen = data["freeze"]["headcount[junior]"]["10.0"]
     assert frozen < base
+
+
+# ── Bearer token: a list of accepted tokens, for key rotation ──────────────────
+
+def _run_body():
+    return {
+        "scenario_managers": ["firstManager"],
+        "scenarios": ["1"],
+        "equations": ["stock"],
+        "settings": {},
+    }
+
+
+def test_a_single_bearer_token_string_still_works():
+    """The old form - one token as a string - is unchanged."""
+    client = BptkServer(__name__, bptk_factory, None, "solo").test_client()
+    ok = client.post('/run', data=json.dumps(_run_body()), content_type='application/json',
+                     headers={"Authorization": "Bearer solo"})
+    assert ok.status_code == 200
+    wrong = client.post('/run', data=json.dumps(_run_body()), content_type='application/json',
+                        headers={"Authorization": "Bearer nope"})
+    assert wrong.status_code == 401
+
+
+def test_two_bearer_tokens_are_both_accepted():
+    """A list accepts every entry, so a rotated-in key works beside the old one."""
+    client = BptkServer(__name__, bptk_factory, None, ["old-key", "new-key"]).test_client()
+    for key in ("old-key", "new-key"):
+        response = client.post('/run', data=json.dumps(_run_body()), content_type='application/json',
+                               headers={"Authorization": f"Bearer {key}"})
+        assert response.status_code == 200, (key, response.data)
+
+
+def test_a_token_in_no_list_is_rejected():
+    client = BptkServer(__name__, bptk_factory, None, ["old-key", "new-key"]).test_client()
+    response = client.post('/run', data=json.dumps(_run_body()), content_type='application/json',
+                           headers={"Authorization": "Bearer other-key"})
+    assert response.status_code == 401
+    assert b'wrong' in response.data
+
+
+def test_an_empty_token_list_is_refused_at_construction():
+    """An empty list must not be read as "no authentication"."""
+    with pytest.raises(ValueError, match="empty list"):
+        BptkServer(__name__, bptk_factory, None, [])
+
+
+def test_a_token_that_is_no_string_is_refused_at_construction():
+    with pytest.raises(ValueError, match="must be a string"):
+        BptkServer(__name__, bptk_factory, None, ["key", 42])
+
+
+def test_an_authorization_header_without_a_token_answers_401():
+    """The bare word "Bearer" used to reach split(" ")[1] and answer 500."""
+    client = BptkServer(__name__, bptk_factory, None, ["a-key"]).test_client()
+    response = client.post('/run', data=json.dumps(_run_body()), content_type='application/json',
+                           headers={"Authorization": "Bearer"})
+    assert response.status_code == 401
+    assert b'missing' in response.data
+
+
+def test_no_token_configured_means_no_authentication():
+    """None turns authentication off, as before."""
+    client = BptkServer(__name__, bptk_factory, None, None).test_client()
+    response = client.post('/run', data=json.dumps(_run_body()), content_type='application/json')
+    assert response.status_code == 200

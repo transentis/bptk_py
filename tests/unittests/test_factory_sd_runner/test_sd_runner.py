@@ -24,7 +24,7 @@ class TestSdRunner(unittest.TestCase):
             "smPortfolio1": {
                 "scenarioLowInterest": {
                     "points": {
-                        "testBasePoints": [
+                        "testBasePoint": [
                             [0.0,0.2],
                             [1.0,0.8]                        
                         ]
@@ -62,7 +62,7 @@ class TestSdRunner(unittest.TestCase):
         sm.get_scenario_managers(path=testDir)
         sdRunner = SdRunner(scenario_manager_factory=sm)
 
-        self.assertEqual(sdRunner.run_scenario(sd_results_dict={},return_format="json", scenario_managers=["smPortfolio1"], scenarios=["scenarioLowInterest"], equations=["totalValu"]),{})        
+        self.assertEqual(sdRunner.run_scenarios(sd_results_dict={},return_format="json", scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValu"]),{})        
 
         content = read_log()
 
@@ -90,8 +90,8 @@ class TestSdRunner(unittest.TestCase):
 
         # "stock[*]" exercises the array-index stripping branch (regex match);
         # "foo*" exercises the "*" branch without brackets (regex miss).
-        result = sdRunner.run_scenario(sd_results_dict={}, return_format="json",
-                                       scenario_managers=["emptyMgr"], scenarios=["emptyScenario"],
+        result = sdRunner.run_scenarios(sd_results_dict={}, return_format="json",
+                                       scenario_manager="emptyMgr", scenarios=["emptyScenario"],
                                        equations=["stock[*]", "foo*"])
 
         self.assertEqual(result, {})
@@ -107,7 +107,7 @@ class TestSdRunner(unittest.TestCase):
         sm = ScenarioManagerFactory(start_model_monitor=False, start_scenario_monitor=False)
         sdRunner = SdRunner(scenario_manager_factory=sm)
 
-        self.assertIsNone(sdRunner.run_scenario(sd_results_dict={}, return_format="json", scenario_managers=["testManager"], scenarios=["testScenario"], equations=[]))
+        self.assertIsNone(sdRunner.run_scenarios(sd_results_dict={}, return_format="json", scenario_manager="testManager", scenarios=["testScenario"], equations=[]))
 
         content = read_log()
 
@@ -227,8 +227,8 @@ class TestSdRunner(unittest.TestCase):
         steps already played. An entry that is empty, or that belongs to the step being
         computed rather than to one before it, is skipped - otherwise the step would be
         computed with settings from its own future."""
+        from BPTK_Py.scenariomanager.run_context import scenario_snapshot
         runner, sc = self._build_runner_and_scenario()
-        sc.sd_simulation = None
 
         history = {
             "0.0": {},                                                   # nothing to apply
@@ -238,13 +238,16 @@ class TestSdRunner(unittest.TestCase):
                 "constants": {"interestRate": 0.9}}}},                   # the step itself
         }
 
-        runner._run_scenario_step_python(sc, step=2.0, settings=None,
-                                         scenario_manager="smPortfolio1",
-                                         scenario="scenarioLowInterest",
-                                         equations=["totalValue"],
-                                         settings_history=history)
+        session = {"scenario_snapshots": {"smPortfolio1": {"scenarioLowInterest": scenario_snapshot(sc)}},
+                   "settings_log": history, "scenario_cache": {}}
+        runner.run_scenario_step(step=2.0, settings=None, scenario_manager="smPortfolio1",
+                                 scenarios=["scenarioLowInterest"], equations=["totalValue", "interest"],
+                                 session=session)
 
-        self.assertIsNotNone(sc.result)
+        # From 1.0 on the rate is 0.5: 2010 + 0.5 * 2010 + 1000, and its interest at 2.0
+        # is computed with 0.5 as well - not with the 0.9 logged for 2.0 itself
+        self.assertAlmostEqual(sc.result.loc[2.0, "totalValue"], 4015.0)
+        self.assertAlmostEqual(sc.result.loc[2.0, "interest"], 0.5 * 4015.0)
 
     @pytest.mark.requires_rust
     def test_run_scenario_step_rust_first_call_initialises_model(self):
@@ -252,10 +255,7 @@ class TestSdRunner(unittest.TestCase):
         rust_model, _rust_initial, and flip _rust_initial_returned to True."""
         runner, sc = self._build_runner_and_scenario()
         self.assertIsNone(sc.rust_model)
-        runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue", "interest"])
+        runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue", "interest"], backend="rust")
         self.assertIsNotNone(sc.rust_model)
         self.assertIsNotNone(sc._rust_initial)
         self.assertTrue(sc._rust_initial_returned)
@@ -267,14 +267,8 @@ class TestSdRunner(unittest.TestCase):
     @pytest.mark.requires_rust
     def test_run_scenario_step_rust_subsequent_call_advances_cursor(self):
         runner, sc = self._build_runner_and_scenario()
-        runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
-        runner._run_scenario_step_rust(sc, step=1.0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
+        runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
+        runner.run_scenario_step(step=1.0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         self.assertEqual(list(sc.result.index), [1.0])
         # interestRate=0.01, depositRate=1000 → totalValue(1)=1000+1000+10=2010
         self.assertAlmostEqual(sc.result.loc[1.0, "totalValue"], 2010.0)
@@ -288,27 +282,16 @@ class TestSdRunner(unittest.TestCase):
         we verify observable behaviour via the resulting stock values."""
         runner, sc = self._build_runner_and_scenario()
         # Step 0: initial value = 1000 (interestRate=0.01 from scenarioLowInterest)
-        runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
+        runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         # Step 1 with override interestRate=0.5: stock(1)=2010 (already integrated
         # at init with old rate), but flow(1) is recomputed with new rate, so
         # stock(2) = 2010 + dt*(0.5*2010 + 1000) = 4015 (effect visible NEXT step).
-        runner._run_scenario_step_rust(
-            sc, step=1.0,
-            settings={"smPortfolio1": {"scenarioLowInterest":
-                      {"constants": {"interestRate": 0.5}}}},
-            scenario_manager="smPortfolio1",
-            scenario="scenarioLowInterest",
-            equations=["totalValue"])
+        runner.run_scenario_step(step=1.0, settings={"smPortfolio1": {"scenarioLowInterest":
+                      {"constants": {"interestRate": 0.5}}}}, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         self.assertAlmostEqual(sc.result.loc[1.0, "totalValue"], 2010.0)
         # Step 2 with no further override: stock(2) reflects the prior step's
         # integration done with the new interestRate → 4015.
-        runner._run_scenario_step_rust(sc, step=2.0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
+        runner.run_scenario_step(step=2.0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         self.assertAlmostEqual(sc.result.loc[2.0, "totalValue"], 4015.0)
 
     @pytest.mark.requires_rust
@@ -320,19 +303,11 @@ class TestSdRunner(unittest.TestCase):
         conversion (covered explicitly by tests/test_rust_step.py's per-step
         points parity test)."""
         runner, sc = self._build_runner_and_scenario()
-        runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
+        runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         # The fixture model has a points table "testBasePoint"; we override it
         # in list-of-list shape (the JSON-native format).
-        runner._run_scenario_step_rust(
-            sc, step=1.0,
-            settings={"smPortfolio1": {"scenarioLowInterest":
-                      {"points": {"testBasePoint": [[0, 0.5], [1, 0.6]]}}}},
-            scenario_manager="smPortfolio1",
-            scenario="scenarioLowInterest",
-            equations=["totalValue"])
+        runner.run_scenario_step(step=1.0, settings={"smPortfolio1": {"scenarioLowInterest":
+                      {"points": {"testBasePoint": [[0, 0.5], [1, 0.6]]}}}}, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         # The step must produce a row; if the list→tuple normalisation were
         # missing, set_points would raise TypeError above.
         self.assertEqual(list(sc.result.index), [1.0])
@@ -342,87 +317,63 @@ class TestSdRunner(unittest.TestCase):
         """Settings under a different scenario_manager name must not affect
         the active scenario — observable via the unchanged stepwise value."""
         runner, sc = self._build_runner_and_scenario()
-        runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
-        runner._run_scenario_step_rust(
-            sc, step=1.0,
-            settings={"smOtherManager": {"scenarioLowInterest":
-                      {"constants": {"interestRate": 99.0}}}},
-            scenario_manager="smPortfolio1",
-            scenario="scenarioLowInterest",
-            equations=["totalValue"])
+        runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
+        runner.run_scenario_step(step=1.0, settings={"smOtherManager": {"scenarioLowInterest":
+                      {"constants": {"interestRate": 99.0}}}}, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         # interestRate stayed at 0.01 → totalValue(1) = 2010, not 100k+.
         self.assertAlmostEqual(sc.result.loc[1.0, "totalValue"], 2010.0)
 
     @pytest.mark.requires_rust
     def test_run_scenario_step_rust_settings_for_other_scenario_ignored(self):
         runner, sc = self._build_runner_and_scenario()
-        runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
-        runner._run_scenario_step_rust(
-            sc, step=1.0,
-            settings={"smPortfolio1": {"someOtherScenario":
-                      {"constants": {"interestRate": 99.0}}}},
-            scenario_manager="smPortfolio1",
-            scenario="scenarioLowInterest",
-            equations=["totalValue"])
+        runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
+        runner.run_scenario_step(step=1.0, settings={"smPortfolio1": {"someOtherScenario":
+                      {"constants": {"interestRate": 99.0}}}}, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         self.assertAlmostEqual(sc.result.loc[1.0, "totalValue"], 2010.0)
 
     @pytest.mark.requires_rust
     def test_run_scenario_step_rust_missing_settings_is_no_op(self):
         """Empty / None settings must not change behaviour."""
         runner, sc = self._build_runner_and_scenario()
-        runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
+        runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         # No-settings step must produce the same result as the baseline.
-        runner._run_scenario_step_rust(sc, step=1.0, settings={},
-                                       scenario_manager="smPortfolio1",
-                                       scenario="scenarioLowInterest",
-                                       equations=["totalValue"])
+        runner.run_scenario_step(step=1.0, settings={}, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
         self.assertAlmostEqual(sc.result.loc[1.0, "totalValue"], 2010.0)
 
     @pytest.mark.requires_rust
+    @pytest.mark.allow_rust_unused
     def test_run_scenario_step_rust_non_numeric_constant_raises(self):
-        """A non-numeric value in sc.constants has no place in the Rust engine; the
-        error names the constant rather than running the scenario without it."""
+        """A value that is no number is refused before any engine sees it; the error
+        names the constant rather than running the scenario without it."""
         runner, sc = self._build_runner_and_scenario()
         sc.constants["interestRate"] = "lambda t: t + 1"  # non-numeric override
 
-        with self.assertRaises(RustBackendError) as ctx:
-            runner._run_scenario_step_rust(sc, step=0, settings=None,
-                                           scenario_manager="smPortfolio1",
-                                           scenario="scenarioLowInterest",
-                                           equations=["totalValue"])
-        self.assertIn("non-numeric", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            runner.run_scenario_step(step=0, settings=None, scenario_manager="smPortfolio1", scenarios=["scenarioLowInterest"], equations=["totalValue"], backend="rust")
+        self.assertIn("'interestRate'", str(ctx.exception))
+        self.assertIn("no number", str(ctx.exception))
 
-    def test_run_scenario_step_python_first_call_creates_simulation(self):
+    def test_a_session_saved_without_a_snapshot_takes_the_scenario_and_its_settings(self):
+        """A session state written by a release that kept no snapshot of its scenarios
+        computes from the scenario as it is now, with the session's settings on top."""
         runner, sc = self._build_runner_and_scenario()
-        self.assertIsNone(sc.sd_simulation)
-        runner._run_scenario_step_python(sc, step=0, settings=None,
-                                         scenario_manager="smPortfolio1",
-                                         scenario="scenarioLowInterest",
-                                         equations=["totalValue"])
-        self.assertIsNotNone(sc.sd_simulation)
-        self.assertIsNotNone(sc.result)
+        session = {"settings": {"smPortfolio1": {"scenarioLowInterest": {"constants": {"interestRate": 0.5}}}},
+                   "settings_log": {}, "scenario_cache": {}}
+        for step in (0.0, 1.0):
+            runner.run_scenario_step(step=step, settings=None, scenario_manager="smPortfolio1",
+                                     scenarios=["scenarioLowInterest"], equations=["interest"], session=session)
+        self.assertAlmostEqual(sc.result.loc[1.0, "interest"], 0.5 * 2500.0)
+        self.assertEqual(session["scenario_snapshots"]["smPortfolio1"]["scenarioLowInterest"]["constants"]["interestRate"], 0.5)
 
-    def test_run_scenario_step_python_reuses_simulation(self):
+    def test_without_a_session_the_runner_keeps_one_of_its_own(self):
+        """Steps run without a session state continue from the step before - the runner's
+        own memo - and leave the scenario's model as it was."""
         runner, sc = self._build_runner_and_scenario()
-        runner._run_scenario_step_python(sc, step=0, settings=None,
-                                         scenario_manager="smPortfolio1",
-                                         scenario="scenarioLowInterest",
-                                         equations=["totalValue"])
-        first_sim = sc.sd_simulation
-        runner._run_scenario_step_python(sc, step=1.0, settings=None,
-                                         scenario_manager="smPortfolio1",
-                                         scenario="scenarioLowInterest",
-                                         equations=["totalValue"])
-        self.assertIs(sc.sd_simulation, first_sim)
+        for step in (0.0, 1.0):
+            runner.run_scenario_step(step=step, settings=None, scenario_manager="smPortfolio1",
+                                     scenarios=["scenarioLowInterest"], equations=["totalValue"])
+        self.assertAlmostEqual(sc.result.loc[1.0, "totalValue"], 2010.0)
+        self.assertEqual(sc.model.memo["totalValue"], {})
 
     @pytest.mark.requires_rust
     def test_run_scenario_step_dt_mismatch_advances_multiple_internal_steps(self):
@@ -448,15 +399,9 @@ class TestSdRunner(unittest.TestCase):
         sc = b.scenario_manager_factory.get_scenario(
             scenario_manager="dtMgr", scenario="base")
 
-        runner._run_scenario_step_rust(sc, step=0.0, settings=None,
-                                       scenario_manager="dtMgr",
-                                       scenario="base",
-                                       equations=["stock"])
+        runner.run_scenario_step(step=0.0, settings=None, scenario_manager="dtMgr", scenarios=["base"], equations=["stock"], backend="rust")
         # Caller advances by 1.0 (session dt) but model dt is 0.25 → 4 internal steps.
-        runner._run_scenario_step_rust(sc, step=1.0, settings=None,
-                                       scenario_manager="dtMgr",
-                                       scenario="base",
-                                       equations=["stock"])
+        runner.run_scenario_step(step=1.0, settings=None, scenario_manager="dtMgr", scenarios=["base"], equations=["stock"], backend="rust")
         self.assertAlmostEqual(sc.rust_model.current_time(), 1.0)
         self.assertEqual(list(sc.result.index), [1.0])
         # stock(1.0) = integral of constant=1.0 from 0 to 1.0 = 1.0

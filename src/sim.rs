@@ -55,7 +55,10 @@ impl SdModel {
             let entity = &self.entities[idx];
             state.memo[idx][0] = match entity.kind {
                 EntityKind::Stock { ref initial_value } => self.eval_expr(initial_value, &state, 0),
-                EntityKind::Flow => self.eval_expr(&entity.equation, &state, 0).max(0.0),
+                EntityKind::Flow | EntityKind::Biflow => {
+                    let val = self.eval_expr(&entity.equation, &state, 0);
+                    flow_value(&entity.kind, val, self.feeds_stock[idx], &state, 0)
+                }
                 _ => self.eval_expr(&entity.equation, &state, 0),
             };
         }
@@ -142,15 +145,17 @@ impl SdModel {
     }
 
     /// Evaluate all non-stock entities at `step` in topological order,
-    /// writing each result into `state.memo`. Flows are clamped to ≥ 0.
+    /// writing each result into `state.memo`. Uniflows are clamped to ≥ 0, NaN kept.
     fn eval_step(&self, state: &mut SimulationState, step: usize) {
         for &idx in &self.eval_order {
             state.set_current_entity(idx);
+            let kind = &self.entities[idx].kind;
             let val = self.eval_expr(&self.entities[idx].equation, state, step);
-            state.memo[idx][step] = if matches!(self.entities[idx].kind, EntityKind::Flow) {
-                val.max(0.0)
-            } else {
-                val
+            state.memo[idx][step] = match kind {
+                EntityKind::Flow | EntityKind::Biflow => {
+                    flow_value(kind, val, self.feeds_stock[idx], state, step)
+                }
+                _ => val,
             };
         }
     }
@@ -174,5 +179,20 @@ fn format_time(t: f64) -> String {
         format!("{:.1}", t)
     } else {
         format!("{}", t)
+    }
+}
+
+/// A flow's value: a uniflow never negative, but NaN stays NaN in either kind - so that its
+/// stock shows it - and is reported once per flow that feeds a stock, as the Python engine does.
+fn flow_value(kind: &EntityKind, val: f64, feeds_stock: bool, state: &SimulationState, step: usize) -> f64 {
+    if val.is_nan() {
+        if feeds_stock {
+            state.record_invalid("nan_flow", step, &[]);
+        }
+        return val;
+    }
+    match kind {
+        EntityKind::Flow => val.max(0.0),
+        _ => val,
     }
 }

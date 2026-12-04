@@ -319,10 +319,6 @@ class Element(ArrayMethods):
         """
         return self._function_string
 
-    @function_string.setter
-    def function_string(self, function_string):
-        self._function_string = function_string
-
     def plot(self, starttime=None, stoptime=None, dt=None, return_df=False, format="plot",
              matplotlib_rc_settings=None):
         """Plot the equation.
@@ -522,6 +518,12 @@ class Element(ArrayMethods):
             default_value: float | List[float] - The default value or values of the vector
             set_stack_equation: bool - If false and the element is a stock, the stock initial value is set.
         """
+        if isinstance(size, dict):
+            # A dict of names to values is what setup_named_vector takes; passing it here
+            # used to compare dict < int and raise an error about '<' instead.
+            raise TypeError(
+                "setup_vector expects an integer size. A dict of names to values belongs "
+                "to setup_named_vector - call {}.setup_named_vector({{...}}).".format(self.name))
         if size < 1:
             raise ValueError(
                 "A vector needs at least one element; {} was set up with size {}.".format(self.name, size))

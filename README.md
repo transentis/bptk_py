@@ -73,6 +73,32 @@ For any questions or suggestions you have regarding BPTK, please contact us at: 
 
 ## Changelog
 
+### 3.6.0
+
+* Breaking: The settings of a `/run` request hold for that request only; they no longer stay in the scenario for later requests
+* Breaking: `SimulationScenario.setup_constants`, `setup_points` and `configure_settings` are removed; the scenarios of a manager share its model, which no run writes to
+* Breaking: `bptk.reset_scenario_cache` is removed; every run computes afresh, so a call to it can simply go
+* Breaking: `run_scenario` of `SdRunner`, `HybridRunner` and `ScenarioRunner` is now `run_scenarios` and takes one `scenario_manager` instead of a list
+* Breaking: A flow that gives NaN makes its stock NaN for the rest of the run, a uniflow too, with one `[ERROR]` per flow - a uniflow used to count NaN as 0
+* Breaking: A constant or table that is no number, such as `"4/10"`, or a name the model does not have raises `ScenarioValueError` wherever it is set, with the name probably meant; the server answers 400
+* Breaking: `begin_session` starts at its scenarios' start time and steps by their dt, and refuses a start or dt off their time grid with a `ScenarioValueError`; pass `dt=1.0` to keep sampling a model whose dt is smaller
+* Feature: `BptkServer(bearer_token=...)` takes a list of tokens as well as a single string, so a key can be rotated without downtime
+* Feature: `run_scenarios(settings=...)` runs with constants, points and runspecs for that run only, without changing the scenarios
+* Feature: A session computes with the values its scenarios had when it began, so a later change to a scenario leaves a session in progress alone
+* Feature: Dependencies are declared as version ranges up to the next major instead of exact pins, so a fix in a dependency needs no BPTK-Py release
+* Upgraded OpenTelemetry from 1.45.1 to 1.45.2 in the `observability` extra - for a published advisory
+* Bugfixes:
+    * `/run` on the Rust engine computes with the tables of its request
+    * `run_scenarios` on the Python engine starts at the scenario's start time and computes with the scenario as it is now
+    * Sessions: the settings of `begin_session` and `run_step` no longer reach the scenario, its model or a later run; a restored Python session keeps the tables set in a step; a dt of 0.1 stays on the time grid; a Rust session starting later than its scenario reports that start
+    * A scenario from a file runs with its own runspecs instead of the model's
+    * A table only the scenario supplies, and a numpy number, run on the Rust engine too
+    * `export_scenarios` leaves the interactive scenario as it was; `plot_lookup` shows a scenario's own tables
+    * Logfire is configured once per process, so a second `bptk()` no longer shuts down the first one's exporter
+    * `FileAdapter` creates its directory instead of failing every save, and saves a session not yet begun without warnings
+    * `(expression).arr_sum()` over a named matrix whose rows carry different column labels sums every cell instead of raising
+    * `setup_vector` with a dict points at `setup_named_vector` instead of failing with a `'<'` type error
+
 ### 3.5.0
 
 * Breaking: Python 3.13 or later is required; tested on 3.13, 3.14 and 3.15

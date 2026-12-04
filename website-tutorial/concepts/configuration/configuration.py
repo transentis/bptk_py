@@ -101,6 +101,12 @@ def _(mo):
 
     Without the ``observability`` extra installed, this raises ``ImportError`` naming the extra.
 
+    Logfire is configured **once per process**. Configuring it replaces the global tracer
+    provider and shuts the previous one's exporter down, so a second ``bptk`` with the same
+    ``logfire_config`` only re-enables logging rather than reconfiguring; a second one with a
+    different configuration keeps the first and logs a warning. To change the configuration,
+    start a new process.
+
     ## Configure Additional Logging Settings
 
     Two further keys control where log messages go. Both are applied **globally**.

@@ -22,6 +22,11 @@ from .operators import Operator, _source
 _from_flow_lists_depth = 0
 
 
+def _positive(value):
+    """`max(0, value)`, but NaN stays NaN: what a NaN flow takes or brings is not known."""
+    return 0 if value <= 0 else value
+
+
 @contextmanager
 def _from_flow_lists():
     global _from_flow_lists_depth
@@ -357,24 +362,35 @@ class Stock(Element):
         """
         inflows, outflows = self._cut
         is_outflow = flow in outflows
+        model = self.model
+        if wanted != wanted:
+            model.report_nan_flow(flow, t)
+            return wanted
         if (wanted <= 0) if is_outflow else (wanted >= 0):
             return wanted
-        model = self.model
         available = model.memoize(self.name, t) / model.dt
         for name, how in self._check_cut():
             if how == "flow":
                 available += model.memoize(name, t)
             else:
                 brought = model.biflows[name].wanted(t)
-                available += max(0, brought if how == "in" else -brought)
+                available += _positive(brought if how == "in" else -brought)
         for earlier in inflows:
             if earlier == flow:
-                return -max(0, min(-wanted, available))
+                return -self._cut_to(flow, -wanted, available, t)
             # Only a biflow can drain; a flow is not read, it may depend on an outflow
             if earlier in model.biflows:
-                available -= max(0, -model.memoize(earlier, t))
+                available -= _positive(-model.memoize(earlier, t))
         for earlier in outflows:
             if earlier == flow:
                 break
-            available -= max(0, model.memoize(earlier, t))
+            available -= _positive(model.memoize(earlier, t))
+        return self._cut_to(flow, wanted, available, t)
+
+    def _cut_to(self, flow, wanted, available, t):
+        """`wanted`, at most what is `available` and at least 0 - NaN if nothing is known of
+        what is available: a NaN stock, or a NaN flow served before this one."""
+        if available != available:
+            self.model.report_nan_flow(flow, t)
+            return available
         return max(0, min(wanted, available))

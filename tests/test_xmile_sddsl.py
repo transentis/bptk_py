@@ -50,17 +50,62 @@ def _elements(model):
 
 # Each model the SD DSL cannot express, and the start of what it is told
 REFUSED = {
-    "test_array_3dimensional": "'inventory' in model 'test_array_3dimensional' has 3 dimensions",
-    "test_endval": "ENDVAL in 'end' reads earlier runs",
     "arrays_stateful": "'cube' in model 'arrays_stateful' has 3 dimensions",
     "conveyor_options": "The conveyor 'cArrest' uses arrest",
     "modules_external": "The module 'inner' of model 'modules_external' is kept in a file of its own",
+    "rk2_non_negative": "Model 'rk2_non_negative' integrates with RK2",
+    "rk2_stateful_loops": "Model 'rk2_stateful_loops' integrates with RK2",
+    "rk2_time_functions": "Model 'rk2_time_functions' integrates with RK2",
+    "rk4_agecount_dt_1": "Model 'rk4_agecount_dt_1' integrates with RK4",
+    "rk4_agecount_dt_quarter": "Model 'rk4_agecount_dt_quarter' integrates with RK4",
+    "rk4_agecount_transit_change": "Model 'rk4_agecount_transit_change' integrates with RK4",
+    "rk4_arrays": "Model 'rk4_arrays' integrates with RK4",
+    "rk4_arrays_structure": "Model 'rk4_arrays_structure' integrates with RK4",
+    "rk4_beer_game": "Model 'rk4_beer_game' integrates with RK4",
     "rk4_builtins": "Model 'rk4_builtins' integrates with RK4",
+    "rk4_builtins_instantaneous": "Model 'rk4_builtins_instantaneous' integrates with RK4",
+    "rk4_competitive_pricing": "Model 'rk4_competitive_pricing' integrates with RK4",
+    "rk4_converter_kinds": "Model 'rk4_converter_kinds' integrates with RK4",
     "rk4_conveyor": "Model 'rk4_conveyor' integrates with RK4",
+    "rk4_conveyor_arrays": "Model 'rk4_conveyor_arrays' integrates with RK4",
+    "rk4_conveyor_loop": "Model 'rk4_conveyor_loop' integrates with RK4",
+    "rk4_conveyors_dt_1": "Model 'rk4_conveyors_dt_1' integrates with RK4",
+    "rk4_conveyors_dt_half": "Model 'rk4_conveyors_dt_half' integrates with RK4",
+    "rk4_delay_variable": "Model 'rk4_delay_variable' integrates with RK4",
+    "rk4_delays": "Model 'rk4_delays' integrates with RK4",
+    "rk4_domain_delay": "Model 'rk4_domain_delay' integrates with RK4",
+    "rk4_domain_delay_short_dt_quarter": "Model 'rk4_domain_delay_short_dt_quarter' integrates with RK4",
     "rk4_feedback": "Model 'rk4_feedback' integrates with RK4",
+    "rk4_feedback_instantaneous": "Model 'rk4_feedback_instantaneous' integrates with RK4",
+    "rk4_graphical_functions": "Model 'rk4_graphical_functions' integrates with RK4",
+    "rk4_initial_values": "Model 'rk4_initial_values' integrates with RK4",
+    "rk4_make_your_psf_grow": "Model 'rk4_make_your_psf_grow' integrates with RK4",
+    "rk4_math_and_names": "Model 'rk4_math_and_names' integrates with RK4",
+    "rk4_misc": "Model 'rk4_misc' integrates with RK4",
+    "rk4_modules_all_elements": "Model 'rk4_modules_all_elements' integrates with RK4",
+    "rk4_nan_flows": "Model 'rk4_nan_flows' integrates with RK4",
+    "rk4_non_negative": "Model 'rk4_non_negative' integrates with RK4",
+    "rk4_non_negative_biflows": "Model 'rk4_non_negative_biflows' integrates with RK4",
+    "rk4_non_negative_dt_1": "Model 'rk4_non_negative_dt_1' integrates with RK4",
+    "rk4_non_negative_dt_half": "Model 'rk4_non_negative_dt_half' integrates with RK4",
+    "rk4_pulse_start_0_dt_quarter": "Model 'rk4_pulse_start_0_dt_quarter' integrates with RK4",
+    "rk4_pulse_start_1_dt_1": "Model 'rk4_pulse_start_1_dt_1' integrates with RK4",
+    "rk4_random": "Model 'rk4_random' integrates with RK4",
+    "rk4_rework": "Model 'rk4_rework' integrates with RK4",
+    "rk4_run_specs_uneven": "Model 'rk4_run_specs_uneven' integrates with RK4",
+    "rk4_smooth_trend": "Model 'rk4_smooth_trend' integrates with RK4",
+    "rk4_stateful_loops": "Model 'rk4_stateful_loops' integrates with RK4",
+    "rk4_stateful_more": "Model 'rk4_stateful_more' integrates with RK4",
+    "rk4_stateful_more_dt_1": "Model 'rk4_stateful_more_dt_1' integrates with RK4",
+    "rk4_stateless_loops": "Model 'rk4_stateless_loops' integrates with RK4",
+    "rk4_time_functions": "Model 'rk4_time_functions' integrates with RK4",
+    "rk4_time_functions_dt_1": "Model 'rk4_time_functions_dt_1' integrates with RK4",
+    "rk4_time_functions_instantaneous": "Model 'rk4_time_functions_instantaneous' integrates with RK4",
     "run_builtins": "ENDVAL in 'endOfLastRun' reads earlier runs",
     "run_specs_rk2_instantaneous_false": "Model 'run_specs_rk2_instantaneous_false' integrates with RK2",
     "run_specs_rk2_instantaneous_true": "Model 'run_specs_rk2_instantaneous_true' integrates with RK2",
+    "test_array_3dimensional": "'inventory' in model 'test_array_3dimensional' has 3 dimensions",
+    "test_endval": "ENDVAL in 'end' reads earlier runs",
 }
 
 
@@ -110,7 +155,11 @@ def _constructs(source):
 
 # What a parked model may hold that no model compared with Stella holds: the construct it is
 # refused for
-PARKED_ONLY = {"run_builtins": {"builtin ENDVAL"}, "test_endval": {"builtin ENDVAL"}}
+PARKED_ONLY = {"run_builtins": {"builtin ENDVAL"}, "test_endval": {"builtin ENDVAL"},
+               # compared by their statistics, in the draw models this test leaves out
+               "rk4_random": {"builtin NORMAL", "builtin POISSON", "builtin RANDOM"},
+               "rk4_stateful_more": {"builtin LOOKUPRANDOM", "builtin NORMALPINK"},
+               "rk4_stateful_more_dt_1": {"builtin LOOKUPRANDOM", "builtin NORMALPINK"}}
 
 
 def test_a_parked_model_hides_nothing_else():
@@ -143,6 +192,8 @@ STELLA_DIFFERS = {
     "domain_delay_short_dt_quarter": {column: _ROW.format("DELAY(input, 0)") for column in ("d 0 1", "minus 0 1")},
     "finance": {"irr 1": "Stella's IRR stops its iteration within 1e-7 of the rate, -0.699999926 for -0.7"},
     "math_rounding": {column: _ROW.format("-7 MOD 3") for column in ("mod negative left", "mod negative right")},
+    "nan_flows": {column: _ROW.format("A flow that gives NaN") for column in (
+        "s nan literal", "s nan out", "s runcumtarget", "a reads s")},
     "operators": {"mod times": _ROW.format("7 MOD 3 * 2")},
     "pulse_start_0_dt_quarter": {column: _ROW.format("PULSE(20)") for column in (
         "s volume only", "p volume only", "s first only", "p first only", "a volume only")},
@@ -162,9 +213,6 @@ NO_EXPORT = {
     "domain_normalpink_zero": "a correlation time of 0 stops Stella's run",
     "domain_sinwave_period_0": "SINWAVE with a period of 0 stops Stella's run",
     "domain_sqrt_negative": "SQRT(-4) stops Stella's run",
-    # Two models of the tests of the target `py`, kept for their refusal
-    "test_array_3dimensional": "kept from the tests of `py` for its refusal, never run in Stella",
-    "test_endval": "kept from the tests of `py` for its refusal, never run in Stella",
 }
 
 

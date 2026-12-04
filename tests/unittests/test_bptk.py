@@ -493,9 +493,7 @@ class TestBptk(unittest.TestCase):
                     # Everything the process was holding is gone: the simulation object
                     # and the memo with it. The last step has to look back to step 4,
                     # which is on the far side of the loss.
-                    scenario = testBptk.scenario_manager_factory.scenario_managers["mgr"].scenarios["base"]
-                    scenario.sd_simulation = None
-                    testBptk.reset_scenario_cache(scenario_manager="mgr", scenario="base")
+                    testBptk.session_state["scenario_cache"]["mgr"]["base"].clear()
                 step = testBptk.run_step(
                     settings={"mgr": {"base": {"constants": {"orders": value}}}})
                 for t, v in step["mgr"]["base"]["incoming"].items():
@@ -667,8 +665,8 @@ class TestBptk(unittest.TestCase):
             configuration={"default_backend": "rust"})
         call = dict(scenarios=["testScenario"], scenario_managers=["testManager"], equations=["stock"])
 
-        with mock.patch.object(SdRunner, "run_scenario", autospec=True,
-                               side_effect=SdRunner.run_scenario) as run:
+        with mock.patch.object(SdRunner, "run_scenarios", autospec=True,
+                               side_effect=SdRunner.run_scenarios) as run:
             testBptk.run_scenarios(**call)
             testBptk.plot_scenarios(return_df=True, **call)
             testBptk.run_scenarios(backend="python", **call)
@@ -717,7 +715,6 @@ class TestBptk(unittest.TestCase):
         sc = testBptk.scenario_manager_factory.get_scenario(
             scenario_manager="testManager", scenario="testScenario")
         self.assertIsNone(sc.rust_model)
-        self.assertIsNotNone(sc.sd_simulation)
 
         testBptk.end_session()
 

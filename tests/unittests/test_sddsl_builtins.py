@@ -98,16 +98,6 @@ class TestSeededDraws(unittest.TestCase):
         self.assertEqual([model.evaluate_equation("draw", t) for t in range(4)],
                          _series(SEEDED["normal"], 42, stoptime=3.0))
 
-    def test_a_scenario_draws_what_the_registered_model_draws(self):
-        from BPTK_Py.scenariomanager.scenario_manager_sd import ScenarioManagerSd
-        model = Model(starttime=0.0, stoptime=5.0, dt=1.0, name="clone")
-        model.converter("draw").equation = sd.normal(10.0, 2.0, seed=11)
-
-        clone = ScenarioManagerSd().get_cloned_model(model)
-
-        self.assertEqual([clone.evaluate_equation("draw", t) for t in range(6)],
-                         [model.evaluate_equation("draw", t) for t in range(6)])
-
     def test_an_invalid_seed_gives_nan(self):
         for seed in (-1, 1.5, sd.nan()):
             with self.subTest(seed=seed):

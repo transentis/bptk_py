@@ -1024,21 +1024,32 @@ impl SdModel {
             // is the stock over dt, the inflows it may count, less what was served before.
             // The comparisons are those of Python's max and min, so NaN goes where it goes
             // on the Python engine.
-            BuiltinFn::Positive => python_max(0.0, self.eval_expr(&args[0], state, step)),
+            // NaN stays NaN: what a NaN flow takes or brings is not known, and neither is
+            // what is left for the flows served after it
+            BuiltinFn::Positive => {
+                let value = self.eval_expr(&args[0], state, step);
+                if value <= 0.0 { 0.0 } else { value }
+            }
             BuiltinFn::CutOut => {
                 let wanted = self.eval_expr(&args[0], state, step);
-                if wanted <= 0.0 {
+                if wanted.is_nan() || wanted <= 0.0 {
                     return wanted;
                 }
                 let available = self.eval_expr(&args[1], state, step);
+                if available.is_nan() {
+                    return available;
+                }
                 python_max(0.0, python_min(wanted, available))
             }
             BuiltinFn::CutIn => {
                 let wanted = self.eval_expr(&args[0], state, step);
-                if wanted >= 0.0 {
+                if wanted.is_nan() || wanted >= 0.0 {
                     return wanted;
                 }
                 let available = self.eval_expr(&args[1], state, step);
+                if available.is_nan() {
+                    return available;
+                }
                 -python_max(0.0, python_min(-wanted, available))
             }
 

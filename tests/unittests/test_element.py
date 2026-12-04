@@ -38,6 +38,7 @@ class TestElement(unittest.TestCase):
         self.assertEqual(element.name,"testElement")
         self.assertEqual(element.converters,[])
         self.assertEqual(element._function_string,"1+1")
+        self.assertEqual(element.function_string,"1+1")
         self.assertIsNone(element._equation)
 
         self.assertIsInstance(element._elements, ArrayedEquation)
@@ -100,6 +101,13 @@ class TestElement(unittest.TestCase):
         element = Element(model=model,name="testElement",function_string=None)   
 
         self.assertRaises(Exception,element.__setitem__,"testKey","testValue")   
+
+    def test_setup_vector_with_a_dict_points_at_setup_named_vector(self):
+        model = Model()
+        constant = model.constant("vec")
+        with self.assertRaises(TypeError) as raised:
+            constant.setup_vector({"a": 1, "b": 2})
+        self.assertIn("setup_named_vector", str(raised.exception))
 
     def test_setup_vector_single_value(self):
         model = Model()

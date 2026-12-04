@@ -11,70 +11,12 @@ permissions:
 
 jobs:
   test:
-    name: Test (Linux, Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    env:
-      # `uv run` syncs before it runs, with the default groups - `docs` included, which
-      # the sync step leaves out. loro, which marimo needs, has no 3.15 wheel yet, and
-      # its source build fails there. Every `uv run` uses the environment as synced.
-      UV_NO_SYNC: "1"
-    services:
-      postgres:
-        image: postgres:13
-        env:
-          POSTGRES_USER: bptk
-          POSTGRES_PASSWORD: bptk_test_ci
-          POSTGRES_DB: bptk_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U bptk -d bptk_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.13","3.14","3.15"]
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python-version }}
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-      - name: The lock file must match pyproject.toml
-        # Change a pin, forget `uv lock`, and every job below installs the previous
-        # resolution without a word. This is the line that turns that into a failure.
-        run: uv lock --check
-      - name: Install the project and its dependencies
-        # Resolved from uv.lock, the same line python-package.yml runs. `--all-extras`
-        # replaces the [test] extra; the website's toolchain is not needed to publish.
-        run: uv sync --all-extras --group ci --no-group docs --python "$(python -c 'import sys; print(sys.executable)')"
-      - name: Run Rust engine tests
-        run: cargo test --no-default-features
-      - name: Test with pytest
-        env:
-          ENABLE_POSTGRES_TESTS: "true"
-          ENABLE_REDIS_TESTS: "true"
-          POSTGRES_HOST: "localhost"
-          POSTGRES_PORT: "5432"
-          POSTGRES_DB: "bptk_test"
-          POSTGRES_USER: "bptk"
-          POSTGRES_PASSWORD: bptk_test_ci
-          REDIS_URL: "redis://localhost:6379/0"
-        run: uv run pytest
+    # The checks of every push, so publishing tests what a push tests and no copy of
+    # them can drift. Postgres and Redis come with them
+    uses: ./.github/workflows/python-package.yml
+    with:
+      browser: false
+    secrets: inherit
 
   linux:
     needs: [test]

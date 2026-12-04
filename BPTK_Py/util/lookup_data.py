@@ -41,9 +41,10 @@ def lookup_points(name, points):
     return ordered
 
 
-def lookup_data(model, names):
+def lookup_data(model, names, points=None):
     """
     Get interpolated data of lookup function
+    :param points: tables laid over the model's own - a scenario's
     :param name: Name(s) of lookup function as a list or string (comma,seperated
     :return: None
     """
@@ -57,11 +58,12 @@ def lookup_data(model, names):
 
 
 
+    tables = {**model.points, **(points or {})}
     dfs = []
     for name in names:
 
-        if name in model.points.keys():
-            points = model.points[name]
+        if name in tables:
+            points = tables[name]
         else:
             points = find_lookup(name,model)
         if points is not None:

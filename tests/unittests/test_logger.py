@@ -195,7 +195,58 @@ class TestLogger(unittest.TestCase):
         self.assertFalse(logmod.logfire_enabled)
         content = read_log()
 
-        self.assertIn("[INFO] Logfire logging disabled", content)          
+        self.assertIn("[INFO] Logfire logging disabled", content)
+
+    @patch("BPTK_Py.logger.logfire_adapter.logfire")
+    @pytest.mark.requires_extra("observability")
+    def test_logfire_is_configured_once_per_process(self, mock_logfire):
+        """A second bptk() with the same Logfire config must not reconfigure.
+
+        logfire.configure() replaces the global tracer provider and shuts the previous
+        one's processors down; a server builds a bptk() per request, so a second call
+        would end spans still open on the first into a closed processor.
+        """
+        importlib.reload(logmod)
+        config = {"environment": "test", "send_to_logfire": False}
+
+        self.assertTrue(logmod.configure_logfire(**config))
+        self.assertTrue(logmod.configure_logfire(**config))
+
+        self.assertEqual(mock_logfire.configure.call_count, 1)
+        self.assertTrue(logmod.logfire_enabled)
+
+    @patch("BPTK_Py.logger.logfire_adapter.logfire")
+    @pytest.mark.requires_extra("observability")
+    def test_a_differing_second_logfire_config_is_ignored_with_a_warning(self, mock_logfire):
+        importlib.reload(logmod)
+        logmod.loglevel = "WARN"
+        logmod.logmodes = ["logfile"]
+        clear_log()
+
+        logmod.configure_logfire(environment="test", send_to_logfire=False)
+        first_adapter = logmod.logfire_adapter
+        result = logmod.configure_logfire(environment="production", send_to_logfire=False)
+
+        self.assertTrue(result)
+        self.assertEqual(mock_logfire.configure.call_count, 1)
+        self.assertIs(logmod.logfire_adapter, first_adapter)
+        self.assertIn("already configured", read_log())
+
+    @patch("BPTK_Py.logger.logfire_adapter.logfire")
+    @pytest.mark.requires_extra("observability")
+    def test_configure_after_disable_reenables_without_reconfiguring(self, mock_logfire):
+        importlib.reload(logmod)
+        config = {"environment": "test", "send_to_logfire": False}
+
+        logmod.configure_logfire(**config)
+        logmod.disable_logfire()
+        self.assertFalse(logmod.logfire_enabled)
+
+        result = logmod.configure_logfire(**config)
+
+        self.assertTrue(result)
+        self.assertTrue(logmod.logfire_enabled)
+        self.assertEqual(mock_logfire.configure.call_count, 1)
 
 class Test_FallbackSpan(unittest.TestCase):
     def test_enter(self):

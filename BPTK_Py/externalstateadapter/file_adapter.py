@@ -13,7 +13,6 @@ import datetime
 import jsonpickle
 import os
 from .externalStateAdapter import ExternalStateAdapter, InstanceState
-from ..util import statecompression
 from ..logger import log
 
 class FileAdapter(ExternalStateAdapter):
@@ -21,16 +20,6 @@ class FileAdapter(ExternalStateAdapter):
         super().__init__(compress)
         self.path = path
         log(f"[INFO] FileAdapter initialized with path: {path}, compression: {compress}")
-
-    def _is_already_compressed_results(self, results_log):
-        """Whether `results_log` has already been through the compressor.
-
-        Asked twice: before compressing, so a state that is saved again is not pivoted
-        a second time, and before decompressing, so a log written without compression
-        is left alone. `statecompression` owns the answer - it knows both the marked
-        format it writes today and the shape of what was written before the marker.
-        """
-        return statecompression.is_compressed(results_log)
 
     def load_instance(self, instance_uuid: str) -> InstanceState:
         """
@@ -56,35 +45,8 @@ class FileAdapter(ExternalStateAdapter):
 
     def _save_instance(self, state: InstanceState):
         log(f"[INFO] FileAdapter _save_instance called for instance {state.instance_id if state else 'None'}")
-        # Apply compression for settings_log and results_log (scenario_cache compression is disabled)
         if self.compress and state is not None and state.state is not None:
-            log(f"[INFO] Compression enabled, processing state for instance {state.instance_id}")
-            # Create a copy to avoid modifying the original state
-            state_copy = state.state.copy()
-            if "settings_log" in state_copy:
-                try:
-                    log(f"[INFO] Compressing settings_log for instance {state.instance_id}")
-                    state_copy["settings_log"] = statecompression.compress_settings(state_copy["settings_log"])
-                    log(f"[INFO] settings_log compressed successfully for instance {state.instance_id}")
-                except Exception as e:
-                    log(f"[WARN] Failed to compress settings_log for instance {state.instance_id}: {str(e)}")
-                    pass
-                    # Keep original data if compression fails
-            if "results_log" in state_copy:
-                # Check if data is already in compressed format by looking at the structure
-                results_log = state_copy["results_log"]
-                if results_log and self._is_already_compressed_results(results_log):
-                    log(f"[INFO] results_log already compressed for instance {state.instance_id}, skipping compression")
-                    pass
-                else:
-                    try:
-                        log(f"[INFO] Compressing results_log for instance {state.instance_id}")
-                        state_copy["results_log"] = statecompression.compress_results(state_copy["results_log"])
-                        log(f"[INFO] results_log compressed successfully for instance {state.instance_id}")
-                    except Exception as e:
-                        log(f"[WARN] Failed to compress results_log for instance {state.instance_id}: {str(e)}")
-                        pass
-                        # Keep original data if compression fails
+            state_copy = self._compress_logs(state.state)
         else:
             state_copy = state.state
 
@@ -101,6 +63,7 @@ class FileAdapter(ExternalStateAdapter):
         file_path = os.path.join(self.path, str(state.instance_id) + ".json")
         log(f"[INFO] Writing instance {state.instance_id} to file: {file_path}")
         try:
+            os.makedirs(self.path, exist_ok=True)
             f = open(file_path, "w")
             f.write(jsonpickle.dumps(data))
             f.close()
@@ -148,29 +111,8 @@ class FileAdapter(ExternalStateAdapter):
                 # Fallback for old format or parsing issues
                 time = datetime.datetime.now()
 
-            # Apply decompression for settings_log and results_log (scenario_cache compression is disabled)
             if self.compress and decoded_data is not None:
-                if "settings_log" in decoded_data:
-                    try:
-                        log(f"[INFO] Decompressing settings_log for instance {instance_uuid}")
-                        decoded_data["settings_log"] = statecompression.decompress_settings(decoded_data["settings_log"])
-                        log(f"[INFO] settings_log decompressed successfully for instance {instance_uuid}")
-                    except Exception as e:
-                        log(f"[WARN] Failed to decompress settings_log for instance {instance_uuid}: {str(e)}")
-                        pass
-                        # Keep original data if decompression fails
-                if "results_log" in decoded_data:
-                    results_log = decoded_data["results_log"]
-                    if self._is_already_compressed_results(results_log):
-                        try:
-                            log(f"[INFO] Decompressing results_log for instance {instance_uuid}")
-                            decoded_data["results_log"] = statecompression.decompress_results(decoded_data["results_log"])
-                            log(f"[INFO] results_log decompressed successfully for instance {instance_uuid}")
-                        except Exception as e:
-                            log(f"[WARN] Failed to decompress results_log for instance {instance_uuid}: {str(e)}")
-                            pass
-                    else:
-                        log(f"[INFO] Results_log doesn't appear to be compressed for instance {instance_uuid}, skipping decompression")
+                self._decompress_logs(decoded_data)
 
             result = InstanceState(decoded_data, instance_id, time, timeout, step)
             return result

@@ -353,6 +353,9 @@ def report_from_engine(builtin, element, t, values):
     if builtin == "division":
         log(division_by_zero_message(element, t))
         return
+    if builtin == "nan_flow":
+        log(nan_flow_message(element, t))
+        return
     if builtin.startswith("seed:"):
         name = builtin[len("seed:"):]
         log(invalid_argument_message(name, element, t, _SEED_REASON, ("seed",), values))
@@ -646,6 +649,12 @@ def division_by_zero_message(element, t):
     """The `[ERROR]` line for a division by zero, the same for both engines."""
     return ("[ERROR] division by zero in '{}' at t={}. The result is NaN wherever it divides "
             "by zero; later occurrences in '{}' are not reported.".format(element, float(t), element))
+
+
+def nan_flow_message(element, t):
+    """The `[ERROR]` line for a flow that gives NaN, the same for both engines."""
+    return ("[ERROR] flow '{}' is NaN at t={}, so its stock is NaN from then on; later "
+            "occurrences in '{}' are not reported.".format(element, float(t), element))
 
 
 def divide(model, t, a, b):

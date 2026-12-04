@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>rk2_stateful_loops</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="RK2" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>10</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="s_self">
+				<eqn>100</eqn>
+				<outflow>o_self</outflow>
+			</stock>
+			<stock name="s_previous">
+				<eqn>100</eqn>
+				<outflow>o_previous</outflow>
+			</stock>
+			<stock name="s_delay">
+				<eqn>100</eqn>
+				<outflow>o_delay</outflow>
+			</stock>
+			<stock name="s_delay_short">
+				<eqn>100</eqn>
+				<outflow>o_delay_short</outflow>
+			</stock>
+			<stock name="s_delay1">
+				<eqn>100</eqn>
+				<outflow>o_delay1</outflow>
+			</stock>
+			<stock name="s_delay3">
+				<eqn>100</eqn>
+				<outflow>o_delay3</outflow>
+			</stock>
+			<stock name="s_delayn">
+				<eqn>100</eqn>
+				<outflow>o_delayn</outflow>
+			</stock>
+			<stock name="s_smth1">
+				<eqn>100</eqn>
+				<outflow>o_smth1</outflow>
+			</stock>
+			<stock name="s_smth3">
+				<eqn>100</eqn>
+				<outflow>o_smth3</outflow>
+			</stock>
+			<stock name="s_smthn">
+				<eqn>100</eqn>
+				<outflow>o_smthn</outflow>
+			</stock>
+			<stock name="s_trend">
+				<eqn>100</eqn>
+				<outflow>o_trend</outflow>
+			</stock>
+			<stock name="s_forcst">
+				<eqn>100</eqn>
+				<outflow>o_forcst</outflow>
+			</stock>
+			<stock name="s_history">
+				<eqn>100</eqn>
+				<outflow>o_history</outflow>
+			</stock>
+			<stock name="s_init">
+				<eqn>100</eqn>
+				<outflow>o_init</outflow>
+			</stock>
+			<flow name="o_self">
+				<eqn>s_self * 0.2</eqn>
+			</flow>
+			<flow name="o_previous">
+				<eqn>PREVIOUS(s_previous, 100) * 0.2</eqn>
+			</flow>
+			<flow name="o_delay">
+				<eqn>DELAY(s_delay, 1) * 0.2</eqn>
+			</flow>
+			<flow name="o_delay_short">
+				<eqn>DELAY(s_delay_short, 0.25) * 0.2</eqn>
+			</flow>
+			<flow name="o_delay1">
+				<eqn>DELAY1(s_delay1, 2) * 0.2</eqn>
+			</flow>
+			<flow name="o_delay3">
+				<eqn>DELAY3(s_delay3, 2) * 0.2</eqn>
+			</flow>
+			<flow name="o_delayn">
+				<eqn>DELAYN(s_delayn, 2, 3) * 0.2</eqn>
+			</flow>
+			<flow name="o_smth1">
+				<eqn>SMTH1(s_smth1, 2) * 0.2</eqn>
+			</flow>
+			<flow name="o_smth3">
+				<eqn>SMTH3(s_smth3, 2) * 0.2</eqn>
+			</flow>
+			<flow name="o_smthn">
+				<eqn>SMTHN(s_smthn, 2, 3) * 0.2</eqn>
+			</flow>
+			<flow name="o_trend">
+				<eqn>s_trend * 0.1 - TREND(s_trend, 3) * 20</eqn>
+			</flow>
+			<flow name="o_forcst">
+				<eqn>FORCST(s_forcst, 3, 2) * 0.1</eqn>
+			</flow>
+			<flow name="o_history">
+				<eqn>HISTORY(s_history, TIME - 1) * 0.2</eqn>
+			</flow>
+			<flow name="o_init">
+				<eqn>(s_init - INIT(s_init) * 0.5) * 0.2</eqn>
+			</flow>
+			<aux name="a_smth1">
+				<eqn>SMTH1(s_self, 2)</eqn>
+			</aux>
+			<aux name="a_previous">
+				<eqn>PREVIOUS(s_self, 100)</eqn>
+			</aux>
+			<aux name="a_delay">
+				<eqn>DELAY(s_self, 1)</eqn>
+			</aux>
+			<aux name="a_delay3">
+				<eqn>DELAY3(s_self, 2)</eqn>
+			</aux>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="s_self"/>
+				<stock x="350" y="250" name="s_previous"/>
+				<stock x="350" y="400" name="s_delay"/>
+				<stock x="350" y="550" name="s_delay_short"/>
+				<stock x="350" y="700" name="s_delay1"/>
+				<stock x="350" y="850" name="s_delay3"/>
+				<stock x="350" y="1000" name="s_delayn"/>
+				<stock x="350" y="1150" name="s_smth1"/>
+				<stock x="350" y="1300" name="s_smth3"/>
+				<stock x="350" y="1450" name="s_smthn"/>
+				<stock x="350" y="1600" name="s_trend"/>
+				<stock x="350" y="1750" name="s_forcst"/>
+				<stock x="350" y="1900" name="s_history"/>
+				<stock x="350" y="2050" name="s_init"/>
+				<flow label_side="bottom" x="461.25" y="100" name="o_self">
+					<pts>
+						<pt x="372.5" y="100"/>
+						<pt x="550" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="250" name="o_previous">
+					<pts>
+						<pt x="372.5" y="250"/>
+						<pt x="550" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="400" name="o_delay">
+					<pts>
+						<pt x="372.5" y="400"/>
+						<pt x="550" y="400"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="550" name="o_delay_short">
+					<pts>
+						<pt x="372.5" y="550"/>
+						<pt x="550" y="550"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="700" name="o_delay1">
+					<pts>
+						<pt x="372.5" y="700"/>
+						<pt x="550" y="700"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="850" name="o_delay3">
+					<pts>
+						<pt x="372.5" y="850"/>
+						<pt x="550" y="850"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1000" name="o_delayn">
+					<pts>
+						<pt x="372.5" y="1000"/>
+						<pt x="550" y="1000"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1150" name="o_smth1">
+					<pts>
+						<pt x="372.5" y="1150"/>
+						<pt x="550" y="1150"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1300" name="o_smth3">
+					<pts>
+						<pt x="372.5" y="1300"/>
+						<pt x="550" y="1300"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1450" name="o_smthn">
+					<pts>
+						<pt x="372.5" y="1450"/>
+						<pt x="550" y="1450"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1600" name="o_trend">
+					<pts>
+						<pt x="372.5" y="1600"/>
+						<pt x="550" y="1600"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1750" name="o_forcst">
+					<pts>
+						<pt x="372.5" y="1750"/>
+						<pt x="550" y="1750"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1900" name="o_history">
+					<pts>
+						<pt x="372.5" y="1900"/>
+						<pt x="550" y="1900"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="2050" name="o_init">
+					<pts>
+						<pt x="372.5" y="2050"/>
+						<pt x="550" y="2050"/>
+					</pts>
+				</flow>
+				<aux x="80" y="2260" name="a_smth1"/>
+				<aux x="220" y="2260" name="a_previous"/>
+				<aux x="360" y="2260" name="a_delay"/>
+				<aux x="500" y="2260" name="a_delay3"/>
+				<connector uid="1" angle="0">
+					<from>s_self</from>
+					<to>o_self</to>
+				</connector>
+				<connector uid="2" angle="0">
+					<from>s_previous</from>
+					<to>o_previous</to>
+				</connector>
+				<connector uid="3" angle="0">
+					<from>s_delay</from>
+					<to>o_delay</to>
+				</connector>
+				<connector uid="4" angle="0">
+					<from>s_delay_short</from>
+					<to>o_delay_short</to>
+				</connector>
+				<connector uid="5" angle="0">
+					<from>s_delay1</from>
+					<to>o_delay1</to>
+				</connector>
+				<connector uid="6" angle="0">
+					<from>s_delay3</from>
+					<to>o_delay3</to>
+				</connector>
+				<connector uid="7" angle="0">
+					<from>s_delayn</from>
+					<to>o_delayn</to>
+				</connector>
+				<connector uid="8" angle="0">
+					<from>s_smth1</from>
+					<to>o_smth1</to>
+				</connector>
+				<connector uid="9" angle="0">
+					<from>s_smth3</from>
+					<to>o_smth3</to>
+				</connector>
+				<connector uid="10" angle="0">
+					<from>s_smthn</from>
+					<to>o_smthn</to>
+				</connector>
+				<connector uid="11" angle="0">
+					<from>s_trend</from>
+					<to>o_trend</to>
+				</connector>
+				<connector uid="12" angle="0">
+					<from>s_forcst</from>
+					<to>o_forcst</to>
+				</connector>
+				<connector uid="13" angle="0">
+					<from>s_history</from>
+					<to>o_history</to>
+				</connector>
+				<connector uid="14" angle="0">
+					<from>s_init</from>
+					<to>o_init</to>
+				</connector>
+				<connector uid="15" angle="0">
+					<from>s_self</from>
+					<to>a_smth1</to>
+				</connector>
+				<connector uid="16" angle="0">
+					<from>s_self</from>
+					<to>a_previous</to>
+				</connector>
+				<connector uid="17" angle="0">
+					<from>s_self</from>
+					<to>a_delay</to>
+				</connector>
+				<connector uid="18" angle="0">
+					<from>s_self</from>
+					<to>a_delay3</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

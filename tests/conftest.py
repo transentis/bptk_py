@@ -125,8 +125,10 @@ def reset_logfire_state():
     — so the state is reset here rather than in each test class.
     """
     enabled, adapter = logmod.logfire_enabled, logmod.logfire_adapter
+    configured = logmod._process_logfire_config
     yield
     logmod.logfire_enabled, logmod.logfire_adapter = enabled, adapter
+    logmod._process_logfire_config = configured
 
 
 

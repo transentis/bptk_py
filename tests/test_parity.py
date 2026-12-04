@@ -2408,6 +2408,74 @@ class TestParityDivisionByZero:
         assert len(errors) == 1 and "'share[1]'" in errors[0]
 
 
+class TestParityNaNFlows:
+    """A flow that gives NaN makes its stock NaN for the rest of the run, a uniflow as well as
+    a biflow, with one `[ERROR]` per flow - in the same words on both engines."""
+
+    def _compare(self, model, equations):
+        python_values, python_errors = _error_lines(
+            lambda: model.simulate(equations).sort_index(axis=1))
+        rust_values, rust_errors = _error_lines(
+            lambda: model.simulate(equations, backend="rust").sort_index(axis=1))
+        assert np.array_equal(python_values.values, rust_values.values, equal_nan=True)
+        assert sorted(python_errors) == sorted(rust_errors)
+        return python_values, sorted(python_errors)
+
+    def _filled(self, kind):
+        """A stock of 10 filled by 1 per step, NaN at t=2 only."""
+        model = Model(starttime=0, stoptime=5, dt=1, name="nan_" + kind)
+        stock = model.stock("stock")
+        stock.initial_value = 10.0
+        flow = model.flow("inflow") if kind == "flow" else model.biflow("inflow")
+        flow.equation = sd.If(sd.time() >= 2, sd.If(sd.time() >= 3, 1.0, sd.nan()), 1.0)
+        stock.equation = flow
+        return model
+
+    def test_a_uniflow_makes_its_stock_nan_for_the_rest_of_the_run(self):
+        values, errors = self._compare(self._filled("flow"), ["stock", "inflow"])
+        assert list(values["stock"][:3]) == [10.0, 11.0, 12.0] and values["stock"][3:].isna().all()
+        assert errors == ["[ERROR] flow 'inflow' is NaN at t=2.0, so its stock is NaN from then on; "
+                          "later occurrences in 'inflow' are not reported."]
+
+    def test_a_biflow_makes_its_stock_nan_for_the_rest_of_the_run(self):
+        values, errors = self._compare(self._filled("biflow"), ["stock", "inflow"])
+        assert list(values["stock"][:3]) == [10.0, 11.0, 12.0] and values["stock"][3:].isna().all()
+        assert len(errors) == 1 and "flow 'inflow' is NaN at t=2.0" in errors[0]
+
+    def test_a_flow_that_feeds_no_stock_is_not_reported(self):
+        model = Model(starttime=0, stoptime=2, dt=1, name="nan_alone")
+        model.biflow("alone").equation = sd.nan()
+        model.flow("uniflow").equation = sd.nan()
+        values, errors = self._compare(model, ["alone", "uniflow"])
+        assert values.isna().all().all() and errors == []
+
+    def _drained(self, nan_in):
+        """A non-negative stock of 10 drained by `first`, then `second`; `nan_in` gives NaN from t=1."""
+        model = Model(starttime=0, stoptime=3, dt=1, name="nan_drained")
+        stock = model.stock("stock")
+        stock.initial_value = 10.0
+        first, second = model.flow("first"), model.flow("second")
+        first.equation, second.equation = 2.0, 3.0
+        if nan_in is not None:
+            model.flows[nan_in].equation = sd.If(sd.time() >= 1, sd.nan(), 2.0)
+        stock.outflows = [first, second]
+        stock.non_negative = True
+        return model
+
+    def test_a_nan_outflow_leaves_the_one_served_before_it(self):
+        values, errors = self._compare(self._drained("second"), ["stock", "first", "second"])
+        assert values["first"][1] == 2.0 and math.isnan(values["second"][1])
+        assert values["stock"][2:].isna().all() and values["first"][2:].isna().all()
+        assert [error.split(" is NaN")[0] for error in errors] == ["[ERROR] flow 'first'", "[ERROR] flow 'second'"]
+        assert "at t=1.0" in errors[1] and "at t=2.0" in errors[0]
+
+    def test_a_nan_outflow_makes_the_ones_served_after_it_nan(self):
+        values, errors = self._compare(self._drained("first"), ["stock", "first", "second"])
+        assert list(values["second"][:1]) == [3.0]
+        assert math.isnan(values["first"][1]) and math.isnan(values["second"][1])
+        assert all("at t=1.0" in error for error in errors) and len(errors) == 2
+
+
 class TestParityStochasticGuards:
     """Invalid parameters should return NaN in both backends."""
 

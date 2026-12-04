@@ -540,7 +540,7 @@ def _(mo):
 def _(Model, sd):
     #| echo: true
     m_9 = Model(starttime=0, stoptime=10, dt=0.1)
-    f_8 = m_9.biflow(name='gammaln')
+    f_8 = m_9.converter(name='gammaln')
     n_3 = sd.time()
     f_8.equation = sd.gammaln(n_3)
     f_8.plot(format="axes")

@@ -313,7 +313,7 @@ class Agent:
         pass
 
     def reset_cache(self):
-        """Called by the model when the scenario cache is cleared via reset_scenario_cache
+        """Called by the model when its cache is reset, see `Model.reset_cache`
         
         Useful to allow a soft reset of the agent.
         

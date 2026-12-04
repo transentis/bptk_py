@@ -1655,13 +1655,13 @@ fn test_a_division_by_zero_gives_nan_and_is_recorded_once() {
 // ── A non-negative stock's cut back ─────────────────────────────────────
 
 #[test]
-fn test_positive_is_pythons_max_with_zero() {
+fn test_positive_is_pythons_max_with_zero_but_keeps_nan() {
     let model = model_with_specs(0.0, 1.0, 1.0);
     let state = SimulationState::new(0, 2, None);
     let positive = |x: f64| model.eval_expr(&call_with(BuiltinFn::Positive, literals(&[x])), &state, 0);
     assert_eq!(positive(2.5), 2.5);
     assert_eq!(positive(-1.0), 0.0);
-    assert_eq!(positive(f64::NAN), 0.0);
+    assert!(positive(f64::NAN).is_nan(), "what a NaN flow takes is not known");
 }
 
 #[test]
@@ -1675,6 +1675,8 @@ fn test_cut_out_takes_at_most_what_is_available() {
     assert_eq!(cut(5.0, 3.0), 3.0);
     assert_eq!(cut(5.0, -2.0), 0.0);
     assert_eq!(cut(-4.0, 3.0), -4.0, "running backwards it is not cut");
+    assert!(cut(f64::NAN, 3.0).is_nan());
+    assert!(cut(5.0, f64::NAN).is_nan(), "nothing is known of what is available");
 }
 
 #[test]
@@ -1688,6 +1690,8 @@ fn test_cut_in_takes_at_most_what_is_available_while_running_backwards() {
     assert_eq!(cut(-5.0, 2.0), -2.0);
     assert_eq!(cut(-5.0, 9.0), -5.0);
     assert_eq!(cut(-5.0, -1.0), 0.0);
+    assert!(cut(f64::NAN, 2.0).is_nan());
+    assert!(cut(-5.0, f64::NAN).is_nan(), "nothing is known of what is available");
 }
 
 #[test]

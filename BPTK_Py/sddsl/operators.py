@@ -514,8 +514,27 @@ def array_leaves(operand):
     rows = _axis_keys(operand, 0)
     if dimensions[1] <= 0:
         return [operand.clone_with_index([row]) for row in rows]
-    columns = _axis_keys(operand, 1, "to aggregate it")
-    return [operand.clone_with_index([row, column]) for row in rows for column in columns]
+    # A matrix. Each row is read with its own columns: a named matrix is a dict of dicts
+    # and may carry different labels in every row. Aggregating over every cell needs no
+    # rectangular shape - unlike a dot product, which is why `_axis_keys` insists on one
+    # and this does not. Reading every row with the first row's columns raised "Arrayed
+    # equation ... does not exist!" for a label a later row did not have.
+    return [operand.clone_with_index([row, column])
+            for row in rows for column in _row_columns(operand, row)]
+
+
+def _row_columns(operand, row):
+    """The column keys of one row, as `clone_with_index` wants them: positions for an
+    unnamed matrix, labels for a named one. Read per row, so a named matrix whose rows
+    differ in their labels is aggregated over the cells each row actually has."""
+    if not _is_named_operand(operand):
+        dimensions = _get_element_dimensions(operand)
+        return list(range(dimensions[1] if len(dimensions) > 1 else 0))
+    element = operand.arrayed_operand()
+    if _is_arrayed_element(element):
+        return list(element[row]._elements.equations)
+    # A nested operator rather than a plain element: fall back to one column set.
+    return _axis_keys(operand, 1, "to aggregate it")
 
 
 def _leaf_at(leaf, time):

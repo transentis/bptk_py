@@ -254,9 +254,6 @@ def _(mo):
 def _(bptk, mo, plt, word_of_mouth_slider):
     scenario = bptk.get_scenario("sddsl_customer_acquisition", "interactive_scenario")
     scenario.constants["word_of_mouth_success"] = word_of_mouth_slider.value
-    bptk.reset_scenario_cache(
-        scenario_manager="sddsl_customer_acquisition", scenario="interactive_scenario"
-    )
 
     _customers = bptk.plot_scenarios(
         scenario_managers=["sddsl_customer_acquisition"],

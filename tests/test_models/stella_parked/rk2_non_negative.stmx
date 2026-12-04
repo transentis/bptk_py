@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>rk2_non_negative</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="RK2" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>10</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="s_drain">
+				<eqn>7</eqn>
+				<outflow>o_drain</outflow>
+				<non_negative/>
+			</stock>
+			<stock name="s_two_out">
+				<eqn>7</eqn>
+				<inflow>i_two</inflow>
+				<outflow>o_first</outflow>
+				<outflow>o_second</outflow>
+				<non_negative/>
+			</stock>
+			<stock name="s_prop">
+				<eqn>10</eqn>
+				<outflow>o_prop</outflow>
+				<non_negative/>
+			</stock>
+			<stock name="s_target">
+				<eqn>10</eqn>
+				<outflow>o_target</outflow>
+				<non_negative/>
+			</stock>
+			<stock name="s_biflow">
+				<eqn>2</eqn>
+				<inflow>b_net</inflow>
+				<non_negative/>
+			</stock>
+			<stock name="s_uniflow">
+				<eqn>0</eqn>
+				<inflow>f_uni</inflow>
+			</stock>
+			<stock name="s_plain">
+				<eqn>7</eqn>
+				<outflow>o_plain</outflow>
+			</stock>
+			<flow name="o_drain">
+				<eqn>5</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="i_two">
+				<eqn>1</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="o_first">
+				<eqn>3</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="o_second">
+				<eqn>3</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="o_prop">
+				<eqn>s_prop * 5</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="o_target">
+				<eqn>s_target / 0.25</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="b_net">
+				<eqn>4 - TIME</eqn>
+			</flow>
+			<flow name="f_uni">
+				<eqn>3 - TIME</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="o_plain">
+				<eqn>5</eqn>
+				<non_negative/>
+			</flow>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="s_drain"/>
+				<stock x="350" y="250" name="s_two_out"/>
+				<stock x="350" y="400" name="s_prop"/>
+				<stock x="350" y="550" name="s_target"/>
+				<stock x="350" y="700" name="s_biflow"/>
+				<stock x="350" y="850" name="s_uniflow"/>
+				<stock x="350" y="1000" name="s_plain"/>
+				<flow label_side="bottom" x="461.25" y="100" name="o_drain">
+					<pts>
+						<pt x="372.5" y="100"/>
+						<pt x="550" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="250" name="i_two">
+					<pts>
+						<pt x="150" y="250"/>
+						<pt x="327.5" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="250" name="o_first">
+					<pts>
+						<pt x="372.5" y="250"/>
+						<pt x="550" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="250" name="o_second">
+					<pts>
+						<pt x="372.5" y="250"/>
+						<pt x="550" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="400" name="o_prop">
+					<pts>
+						<pt x="372.5" y="400"/>
+						<pt x="550" y="400"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="550" name="o_target">
+					<pts>
+						<pt x="372.5" y="550"/>
+						<pt x="550" y="550"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="700" name="b_net">
+					<pts>
+						<pt x="150" y="700"/>
+						<pt x="327.5" y="700"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="850" name="f_uni">
+					<pts>
+						<pt x="150" y="850"/>
+						<pt x="327.5" y="850"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1000" name="o_plain">
+					<pts>
+						<pt x="372.5" y="1000"/>
+						<pt x="550" y="1000"/>
+					</pts>
+				</flow>
+				<connector uid="1" angle="0">
+					<from>s_prop</from>
+					<to>o_prop</to>
+				</connector>
+				<connector uid="2" angle="0">
+					<from>s_target</from>
+					<to>o_target</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

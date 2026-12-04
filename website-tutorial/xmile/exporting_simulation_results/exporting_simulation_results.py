@@ -367,21 +367,14 @@ def _(mo):
     interactive_scenario = "interactiveScenario"
     interactive_equations = ["customers", "profit"]
 
-    scenario = bptk.get_scenario(scenario_manager, interactive_scenario)
-
     for setting in settings:
-        # apply one combination of the interactive parameters to the scenario
-        for setting_index, key in enumerate(interactive_settings):
-            scenario.set_property_value(key, setting[setting_index])
-
-        bptk.reset_scenario_cache(
-            scenario_manager=scenario_manager, scenario=interactive_scenario
-        )
-        df = bptk.plot_scenarios(
+        # one combination of the interactive parameters, for this run only
+        constants = {key: setting[setting_index] for setting_index, key in enumerate(interactive_settings)}
+        df = bptk.run_scenarios(
             scenario_managers=[scenario_manager],
             scenarios=[interactive_scenario],
             equations=interactive_equations,
-            return_df=True,
+            settings={scenario_manager: {interactive_scenario: {"constants": constants}}},
         )
 
         # carry the settings and the timestamp into the frame, so a row identifies itself

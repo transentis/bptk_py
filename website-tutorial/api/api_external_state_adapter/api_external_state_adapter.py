@@ -60,8 +60,7 @@ def _(mo):
     **delete_instance(instance_uuid)**
 
     Remove one instance from your storage. Abstract. Called when the `stop-instance`
-    endpoint is called, and after every use when the server runs with
-    `externalize_state_completely=True`.
+    endpoint is called.
 
 
     * **Parameters**
@@ -98,7 +97,9 @@ def _(mo):
     **\_save_instance(state)**
 
     Write one instance to your storage. Abstract - a subclass must implement it. Called
-    through `save_instance` every time an instance step has run.
+    through `save_instance` after every request to an instance - `start-instance`,
+    `begin-session`, `run-step` and the others - when the server runs with
+    `externalize_state_completely=True`. Without that setting the server never saves.
 
 
     * **Parameters**
@@ -124,208 +125,8 @@ def _(mo):
     `instance_id` the id it is stored under, `time` when it was written, `timeout` the
     instance timeout and `step` the step it had reached.
 
-
-    ## Using persistent state
-
-    To persist state, an instance of a class inheriting `BPTK_Py.ExternalStateAdapter` is passed to the BPTK-server constructor, and BPTK calls its methods by itself. The three adapters BPTK ships - `FileAdapter`, `PostgresAdapter` and `RedisAdapter` - and running the server statelessly are on [State Adapters](../api_state_adapters.md). This page shows what an adapter does, with the `FileAdapter`, and how to write your own.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Let's look at an example on how to add persistent state using BPTK's `FileAdapter`:
-    """)
-    return
-
-
-@app.cell
-def _():
-    from BPTK_Py import BptkServer
-    from BPTK_Py import FileAdapter
-    from model import bptk_factory
-    import os
-    import json
-
-    adapter = FileAdapter(True, os.path.join(os.getcwd(), "state"))
-    return BptkServer, adapter, bptk_factory, json
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    The code above imports all required modules and creates a `FileAdapter`, whose arguments are on [State Adapters](../api_state_adapters.md#fileadapter).
-    """)
-    return
-
-
-@app.cell
-def _(BptkServer, adapter, bptk_factory):
-    # Calling the BptkServer class
-    application = BptkServer(__name__, bptk_factory, external_state_adapter=adapter)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Running the code above will create a new BPTK-server. The server takes the `adapter` as an optional argument. When no adapter is provided, the state will not be saved.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## How does it work?
-    *To follow the rest of this page, start a BPTK server yourself: the `run_server.sh` script (or `run_server.bat` under Windows) sits in this page's own directory. The requests below are shown rather than run, because a documentation build has no server to talk to.*
-
-    When an `ExternalStateAdapter` is provided, BPTK calls it by itself. Three methods are
-    abstract, so those are the ones a subclass has to provide:
-
-    1. `_save_instance`: takes an `InstanceState` and writes it. Called when an instance step is run.
-    2. `_load_instance`: takes an instance id and returns an `InstanceState`. Called when an instance is not in the server's own memory.
-    3. `delete_instance`: takes an instance id and removes it. Called when the `stop-instance` endpoint is called.
-
-    The implementation handles nothing but the IO with the storage solution. Let's look at
-    an example:
-    """)
-    return
-
-
-@app.cell
-def _():
-    import requests
-
-    req = requests.post("http://localhost:5000/start-instance")
-    instance_id = req.json()['instance_uuid']
-    return instance_id, requests
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    The code above starts a new BPTK simulation instance and returns the instance id.
-    """)
-    return
-
-
-@app.cell
-def _(instance_id, json, requests):
-    content = {
-        'scenario_managers': ['sddsl_customer_acquisition'],
-        'scenarios': ['interactive_scenario'],
-        'equations': ['customers', 'word_of_mouth_success'],
-    }
-    req_1 = requests.post(
-        f'http://localhost:5000/{instance_id}/begin-session',
-        json.dumps(content),
-        headers={'Content-Type': 'application/json'},
-    )
-    req_1.json()
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    The code above starts a new session for a given instance.
-    """)
-    return
-
-
-@app.cell
-def _(instance_id, json, requests):
-    step = {'settings': {'sddsl_customer_acquisition': {'interactive_scenario': {'constants': {'word_of_mouth_success': 0.7}}}}}
-    req_2 = requests.post(
-        f'http://localhost:5000/{instance_id}/run-step',
-        json.dumps(step),
-        headers={'Content-Type': 'application/json'},
-    )
-    req_2.json()
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    When `run-step` is called, BPTK will call the provided `ExternalStateAdapter` to save that instance. This way, every instance is always up to date.
-
-    You will see a JSON-File with the instance id as its name in the state directory.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## Implementing your own ExternalStateAdapter
-
-    Implementing your own `ExternalStateAdapter` is trivial. All the logic is handled by BPTK. The adapter must only handle the IO with the storage solution.
-    Let's look at an example dummy implementation:
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ```python
-    from BPTK_Py import ExternalStateAdapter
-    from BPTK_Py import InstanceState
-    import datetime
-    import json
-
-
-    class DBAdapter(ExternalStateAdapter):
-        def __init__(self, compress: bool, db_client):
-            super().__init__(compress)
-            self.db_client = db_client
-
-        def _save_instance(self, state: InstanceState):
-            self.db_client.save(
-                key=state.instance_id,
-                data={
-                    "state": json.dumps(state.state),
-                    "instance_id": state.instance_id,
-                    "time": str(state.time),
-                    "timeout": state.timeout,
-                    "step": state.step,
-                },
-            )
-
-        def _load_instance(self, instance_uuid: str) -> InstanceState:
-            try:
-                data = json.loads(self.db_client.read(key=instance_uuid))
-                return InstanceState(
-                    json.loads(data["state"]),
-                    data["instance_id"],
-                    datetime.datetime.now(),
-                    data["timeout"],
-                    data["step"],
-                )
-            except Exception as e:
-                print("Error: " + str(e))
-                return None
-
-        def delete_instance(self, instance_uuid: str):
-            try:
-                self.db_client.delete(key=instance_uuid)
-            except Exception as e:
-                print("Error: " + str(e))
-    ```
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    The code above implements the three abstract methods and nothing else - a real adapter
-    needs no more. `_load_instance` and `delete_instance` can be called for instances that
-    are not in the database, so error handling is advisable. The block is shown rather than
-    run: it needs a database client this page does not have.
+    For how to pass an adapter to the server, run a session that saves its state, and write
+    your own adapter, see [Running a BPTK Server](../../concepts/running_a_bptk_server/running_a_bptk_server.md).
     """)
     return
 

@@ -148,11 +148,6 @@ class TestScenarioManagerSD(unittest.TestCase):
 
         self.assertEqual(scenarioManager.called_instantiate_model,1) 
 
-    def test_get_cloned_model_none(self):
-        scenarioManager = ScenarioManagerSd()
-
-        self.assertIsNone(scenarioManager.get_cloned_model(model=None))
-
     def test_instantiate_model_source_file_missing(self):
         """A compiled model with a source path that no longer exists clears source."""
         import BPTK_Py.logger.logger as logmod
@@ -259,16 +254,6 @@ class TestScenarioManagerSD(unittest.TestCase):
         with self.assertRaises(ValueError):
             ScenarioManagerSd(scenarios={}, name="sm2", model=model,
                               base_constants={"population": 80.0}).add_scenarios({"base": {}})
-
-    def test_refuses_a_stock_set_as_a_constant_later(self):
-        from BPTK_Py.scenariomanager.scenario import SimulationScenario
-
-        model = Model(starttime=0.0, stoptime=3.0, dt=1.0, name="m")
-        model.stock("population").equation = 1.0
-        scenario = SimulationScenario(dictionary={}, name="s", model=model, scenario_manager_name="sm")
-
-        with self.assertRaises(ValueError):
-            scenario.configure_settings({"constants": {"population": 5.0}})
 
     def test_add_scenarios_instantiates_the_model_once(self):
         """For a model read from a file each call imports the module again; it used to
@@ -383,144 +368,8 @@ def _every_kind_model():
     return model
 
 
-_EVERY_KIND = ["start", "rate", "from_constant", "from_expression", "inflow", "exchange",
-               "doubled", "delayed"]
-
-
-class TestGetClonedModel(unittest.TestCase):
-    """What a scenario's copy of a registered model has to keep."""
-
-    def _clone(self, model):
-        return ScenarioManagerSd().get_cloned_model(model)
-
-    def test_a_non_negative_stock_keeps_its_flows_and_its_cut(self):
-        model = Model(starttime=0, stoptime=2, dt=1, name="non_negative")
-        stock = model.stock("store")
-        stock.initial_value = 2.0
-        inflow = model.flow("delivery")
-        inflow.equation = 1.0
-        outflow = model.flow("sales")
-        outflow.equation = 5.0
-        stock.inflows = [inflow]
-        stock.outflows = [outflow]
-        stock.non_negative = True
-
-        clone = self._clone(model)
-
-        cloned = clone.stocks["store"]
-        self.assertTrue(cloned.non_negative)
-        self.assertIs(cloned.inflows[0], clone.flows["delivery"])
-        self.assertIs(cloned.outflows[0], clone.flows["sales"])
-        self.assertEqual(clone.evaluate_equation("sales", 0.0), 3.0)
-        self.assertEqual(clone.evaluate_equation("store", 1.0), 0.0)
-
-    def test_an_arrayed_non_negative_stock_is_cut_back_in_the_clone(self):
-        model = Model(starttime=0, stoptime=2, dt=1, name="arrayed_non_negative")
-        stock = model.stock("store")
-        stock.setup_vector(2, [10.0, 1.0])
-        outflow = model.flow("sales")
-        outflow.setup_vector(2, [4.0, 4.0])
-        stock.outflows = [outflow]
-        stock.non_negative = True
-
-        clone = self._clone(model)
-
-        self.assertEqual(clone.evaluate_equation("sales[0]", 0.0), 4.0)
-        self.assertEqual(clone.evaluate_equation("sales[1]", 0.0), 1.0)
-        self.assertEqual(clone.evaluate_equation("store[1]", 1.0), 0.0)
-
-    def test_a_biflow_of_a_non_negative_stock_is_cut_back_in_the_clone(self):
-        model = Model(starttime=0, stoptime=2, dt=1, name="biflow_non_negative")
-        stock = model.stock("store")
-        stock.initial_value = 2.0
-        exchange = model.biflow("exchange")
-        exchange.equation = -5.0
-        stock.inflows = [exchange]
-        stock.non_negative = True
-
-        clone = self._clone(model)
-
-        self.assertEqual(clone.evaluate_equation("exchange", 0.0), -2.0)
-        self.assertEqual(clone.evaluate_equation("store", 1.0), 0.0)
-
-    def test_every_element_kind_is_copied_under_its_name(self):
-        model = _every_kind_model()
-        clone = self._clone(model)
-
-        self.assertIsNot(clone, model)
-        for kind in ("constants", "converters", "flows", "biflows", "stocks"):
-            original_elements = getattr(model, kind)
-            cloned_elements = getattr(clone, kind)
-            self.assertEqual(sorted(cloned_elements), sorted(original_elements), kind)
-            for name in original_elements:
-                self.assertIsNot(cloned_elements[name], original_elements[name], name)
-                self.assertIs(cloned_elements[name].model, clone, name)
-        self.assertEqual(sorted(clone.fn), ["double"])
-        self.assertEqual((clone.starttime, clone.stoptime, clone.dt, clone.name),
-                         (model.starttime, model.stoptime, model.dt, model.name))
-
-    def test_the_clone_serialises_as_the_original(self):
-        for model in (_every_kind_model(), build_workforce_model()):
-            with self.subTest(model=model.name):
-                self.assertEqual(self._clone(model).to_json(), model.to_json())
-
-    def test_an_arrayed_element_of_the_clone_leads_to_the_clone(self):
-        """The clone used to share the original's index of sub-elements, so its parent
-        handed out the original model's elements, and it lost the arrayed flags - each
-        scenario serialised the parents as bogus entities of value 0.0."""
-        model = build_workforce_model()
-        clone = self._clone(model)
-
-        self.assertTrue(clone.stocks["headcount"].arrayed)
-        self.assertTrue(clone.stocks["headcount"].named_arrayed)
-        self.assertIs(clone.stocks["headcount"]["junior"], clone.stocks["headcount[junior]"])
-        self.assertIs(model.stocks["headcount"]["junior"], model.stocks["headcount[junior]"])
-
-    def test_the_clone_has_points_of_its_own(self):
-        model = _every_kind_model()
-        clone = self._clone(model)
-
-        clone.points["curve"] = [(0.0, 9.0)]
-        self.assertEqual(model.points["curve"], [(0.0, 1.0), (6.0, 4.0)])
-
-    def test_the_clone_runs_as_the_original_on_python(self):
-        for model, equations in ((_every_kind_model(), _EVERY_KIND),
-                                 (build_workforce_model(), ["headcount[junior]", "headcount[senior]",
-                                                            "total_cost", "average_salary"])):
-            with self.subTest(model=model.name):
-                clone = self._clone(model)
-                assert_frame_equal(clone.simulate(equations), model.simulate(equations))
-
-    @pytest.mark.requires_rust
-    def test_the_clone_runs_as_the_original_on_rust(self):
-        model = _every_kind_model()
-        clone = self._clone(model)
-        # The engine returns its columns in no fixed order.
-        assert_frame_equal(clone.simulate(_EVERY_KIND, backend="rust")[_EVERY_KIND],
-                           model.simulate(_EVERY_KIND, backend="rust")[_EVERY_KIND])
-
-    def test_the_clone_starts_with_an_empty_memo(self):
-        model = _every_kind_model()
-        model.simulate(_EVERY_KIND)
-        clone = self._clone(model)
-
-        self.assertTrue(all(len(clone.memo.get(name, {})) == 0 for name in _EVERY_KIND))
-
-    def test_a_change_to_the_clone_leaves_the_original_alone(self):
-        model = _every_kind_model()
-        before = model.simulate(_EVERY_KIND)
-        clone = self._clone(model)
-
-        clone.constants["start"].equation = 99.0
-        clone.constants["rate"].equation = 3.0
-        model.reset_cache()
-
-        assert_frame_equal(model.simulate(_EVERY_KIND), before)
-        self.assertEqual(clone.simulate(["from_constant"]).iloc[0, 0], 99.0)
-
-
 class TestScenariosOfARegisteredModel(unittest.TestCase):
-    """The same through the public path: every scenario runs on its own clone, so its
+    """Every scenario runs on the manager's one model, in a context of its own, so its
     constants and points reach it and nothing else."""
 
     def _bptk(self, model):

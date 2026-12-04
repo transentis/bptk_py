@@ -19,11 +19,13 @@ import pandas as pd
 import numpy as np
 import BPTK_Py.config.config as default_config
 import BPTK_Py.logger.logger as logmod
-from .exceptions import RustBackendError
+from .exceptions import RustBackendError, ScenarioValueError
+from .util import floating_point as fp
 from .logger import log
 from .scenariomanager import ScenarioManagerFactory
 from .scenariomanager import ScenarioManagerSd
 from .scenariomanager import ScenarioManagerHybrid
+from .scenariomanager.run_context import scenario_snapshot, session_context
 from .scenariorunners import HybridRunner
 from .scenariorunners import SdRunner
 from .scenariorunners.sd_runner import index_equations
@@ -82,6 +84,42 @@ class conf:
         self.configuration = deepcopy(cfg)  
         if layout is not None:
             self.configuration["slider_layout"] = layout
+
+def _on_grid(distance, dt):
+    """Whether `distance` is a whole number of steps of `dt`, up to floating point."""
+    steps = distance / dt
+    return abs(steps - round(steps)) < 1e-9 * max(1.0, abs(steps))
+
+
+def _session_timing(snapshots, starttime, dt):
+    """The start time and the dt of a session over the scenarios in `snapshots`.
+
+    Without a start time, the session starts with the scenario that starts last; without
+    a dt, it steps by the scenarios' largest dt. A start before a scenario's start time,
+    or between two of its steps, and a dt that is no multiple of a scenario's dt are
+    refused: the engines would compute a time the scenario has no step at.
+    """
+    runspecs = [(scenario, snapshot["runspecs"]) for manager in snapshots.values()
+                for scenario, snapshot in manager.items()]
+    if not runspecs:
+        return (0.0 if starttime is None else starttime), (1.0 if dt is None else dt)
+    if starttime is None:
+        starttime = max(specs["starttime"] for _, specs in runspecs)
+    if dt is None:
+        dt = max(specs["dt"] for _, specs in runspecs)
+    for scenario, specs in runspecs:
+        if starttime < specs["starttime"] or not _on_grid(starttime - specs["starttime"], specs["dt"]):
+            raise ScenarioValueError(
+                "The session cannot start at {}: scenario '{}' starts at {} and steps by {}. Start "
+                "it at one of the scenario's steps, or leave starttime out.".format(
+                    starttime, scenario, specs["starttime"], specs["dt"]))
+        if dt <= 0 or not _on_grid(dt, specs["dt"]) or round(dt / specs["dt"]) < 1:
+            raise ScenarioValueError(
+                "The session cannot step by {}: scenario '{}' steps by {}. A session steps by a "
+                "multiple of its scenarios' dt, or by theirs if dt is left out.".format(
+                    dt, scenario, specs["dt"]))
+    return float(starttime), float(dt)
+
 
 class bptk():
     """
@@ -430,7 +468,7 @@ class bptk():
                                         )
 
 
-    def begin_session(self, scenarios, scenario_managers, settings=None, equations=None, starttime=0.0, dt=1.0,
+    def begin_session(self, scenarios, scenario_managers, settings=None, equations=None, starttime=None, dt=None,
                       backend=None, seed=None):
         """Begins a session to allow stepwise simulation of System Dynamics scenarios.
 
@@ -438,7 +476,9 @@ class bptk():
 
         It also resets the scenario cache for all scenarios that are passed to the session.
 
-        The start time is set to be the max of start and the start time of all the scenarios.
+        The session starts at the latest start time of its scenarios, or at `starttime` if
+        that is later still; it steps by its scenarios' dt, or by `dt` to sample them more
+        coarsely.
 
         The stop time is set internally to be the minimum of all the scenario stop times.
 
@@ -452,10 +492,14 @@ class bptk():
             equations: list.
                 Names of equations to simulate. A session runs System Dynamics
                 scenarios only; an agent-based model runs with run_scenarios().
-            starttime: Float (Default=0.0)
-                Timestep at which to start.
-            dt: Dt (Default=1.0)
-                Deltatime.
+            starttime: Float (Default=None)
+                Time at which to start: the scenarios' start time if None. A start before
+                a scenario's start time, or between two of its steps, is refused with
+                ScenarioValueError.
+            dt: Float (Default=None)
+                How far each run_step advances: the scenarios' dt if None. A larger dt
+                samples the scenarios; it has to be a multiple of every scenario's dt,
+                and anything else is refused with ScenarioValueError.
             backend: String (Default=None)
                 Execution backend for SD scenarios: "python" or "rust". When None
                 (the default), the instance's ``default_backend`` is used (itself
@@ -478,6 +522,7 @@ class bptk():
         """
         settings = {} if settings is None else settings
         self.session_state = None
+        self._session_held_draws = {}
 
         # Resolve the backend: an explicit argument wins, otherwise fall back to
         # the instance default (configurable via configuration["default_backend"]).
@@ -532,10 +577,13 @@ class bptk():
         index_equations(equations, {name: sc for name, sc in available_scenarios.items() if name in scenarios},
                         caller="begin_session")
 
-        starttime_ = starttime
         stoptime_ = None
 
+        # The Python engine's memo of each scenario, filled step by step
         scenario_cache = {}
+        # Each scenario's values as the session begins, the session's settings on top.
+        # The session computes from these, not from the scenario, which it never writes to.
+        scenario_snapshots = {}
         # Rust-backed sessions persist the engine's computed memo grid here (analogous
         # to scenario_cache for Python) so a resumed session can rebuild the Rust
         # engine by importing the grid instead of replaying every step. None until the
@@ -544,18 +592,19 @@ class bptk():
         for _, manager in self.scenario_manager_factory.scenario_managers.items():
             if manager.name in scenario_managers:
                 scenario_cache[manager.name]={}
+                scenario_snapshots[manager.name]={}
                 rust_state[manager.name]={}
                 for scenario,scenario_object in manager.scenarios.items():
                     if scenario in scenarios:
-                        if manager.name in settings:
-                            if scenario in settings[manager.name]:
-                                scenario_object.configure_settings(settings[manager.name][scenario])
-                        starttime_ = max(starttime_, scenario_object.starttime)
-                        stoptime_ = min(stoptime_,scenario_object.stoptime) if stoptime_ is not None else scenario_object.stoptime
-                        self.reset_scenario_cache(scenario_manager=manager.name, scenario=scenario)
-                        scenario_cache[manager.name][scenario]=self._get_scenario_cache(manager.name,scenario)
+                        snapshot = scenario_snapshot(scenario_object, settings.get(manager.name, {}).get(scenario))
+                        scenario_snapshots[manager.name][scenario] = snapshot
+                        stoptime_ = min(stoptime_, snapshot["runspecs"]["stoptime"]) if stoptime_ is not None \
+                            else snapshot["runspecs"]["stoptime"]
+                        scenario_cache[manager.name][scenario]={}
                         rust_state[manager.name][scenario]=None
-    
+
+        starttime_, dt = _session_timing(scenario_snapshots, starttime, dt)
+
         if backend not in ("python", "rust"):
             log("[ERROR] begin_session: invalid backend '{}' — falling back to 'python'".format(backend))
             backend = "python"
@@ -572,6 +621,7 @@ class bptk():
             "settings_log":{},
             "results_log":{},
             "scenario_cache":scenario_cache,
+            "scenario_snapshots":scenario_snapshots,
             "rust_state":rust_state,
             "lock": False,
             "backend": backend,
@@ -599,7 +649,6 @@ class bptk():
                                 scenario_object.rust_model = None
                                 scenario_object._rust_initial = None
                                 scenario_object._rust_initial_returned = False
-                            self.reset_scenario_cache(scenario_manager=manager.name, scenario=scenario)
             self.session_state=None
 
 
@@ -630,12 +679,10 @@ class bptk():
 
         scenario_managers = self.session_state["scenario_managers"]
         scenarios = self.session_state["scenarios"]
-        session_settings = self.session_state["settings"]
         equations = self.session_state["equations"]
         step = self.session_state["step"]
         stoptime = self.session_state["stoptime"]
         dt=self.session_state["dt"]
-        scenario_cache = self.session_state["scenario_cache"]
 
         if step>stoptime:
             return {"msg":"Stoptime reached"}
@@ -643,22 +690,11 @@ class bptk():
         simulation_results = {manager:{} for manager in scenario_managers}
         flat_results = {manager:{} for manager in scenario_managers}
 
-        # set the scenario caches and session settings
-        for _, manager in self.scenario_manager_factory.scenario_managers.items():
-            if manager.name in scenario_managers:
-                for scenario  in manager.scenarios.keys():
-                    if scenario in scenarios:
-                        self._set_scenario_cache(scenario_manager=manager.name, scenario=scenario, cache=scenario_cache[manager.name][scenario])
-                        if manager.name in session_settings:
-                            if scenario in session_settings[manager.name]:
-                                self._set_scenario_settings(scenario_manager=manager.name, scenario=scenario, settings=session_settings[manager.name][scenario])
-
         # If this is a Rust-backed session that was just restored from external state,
         # the in-memory RustSdModel handles are gone. Rebuild them — by importing the
         # persisted memo grid where available, else by replaying the settings_log — so
         # the engine's cursor reaches the current step before we compute a new value.
-        # No-op for in-memory (non-resumed) sessions and for the Python backend. Must
-        # run after the scenario caches/settings above are applied.
+        # No-op for in-memory (non-resumed) sessions and for the Python backend.
         if self.session_state.get("backend", "python") == "rust":
             self._restore_rust_session()
 
@@ -676,7 +712,8 @@ class bptk():
                     settings = settings,
                     backend=self.session_state.get("backend", "python"),
                     seed=self.session_state.get("backend_seed"),
-                    settings_history=self.session_state.get("settings_log"),
+                    session=self.session_state,
+                    held_draws=self.__dict__.setdefault("_session_held_draws", {}).setdefault(manager.name, {}),
                 )
 
                 if(flat):
@@ -688,14 +725,6 @@ class bptk():
                         for value in simulation_results[manager.name][scenario]:
                             value_content = simulation_results[manager.name][scenario][value]
                             flat_results[manager.name][scenario][value] = value_content[list(value_content.keys())[0]]
-
-        # save scenario caches
-
-        for _, manager in self.scenario_manager_factory.scenario_managers.items():
-            if manager.name in scenario_managers:
-                for scenario  in manager.scenarios.keys():
-                    if scenario in scenarios:
-                        self.session_state["scenario_cache"][manager.name][scenario] = self._get_scenario_cache(scenario_manager=manager.name, scenario=scenario)
 
         # For a Rust-backed session, also persist the engine's memo grid so the
         # session can resume by importing it (no per-round replay). export_state()
@@ -716,8 +745,9 @@ class bptk():
         self.session_state["settings_log"][step] = settings
         self.session_state["results_log"][step] = simulation_results
 
-        # move session step forward
-        self.session_state["step"]=step+dt
+        # Move the session forward, onto the grid: added up, a dt of 0.1 drifts off it
+        starttime = self.session_state["starttime"]
+        self.session_state["step"] = fp.normalize(step + dt, dt, starttime, max(fp.scale(starttime), fp.scale(dt)))
 
         return flat_results if flat else simulation_results
 
@@ -775,20 +805,6 @@ class bptk():
             idx = int(round((float(k) - starttime) / dt))
             settings_by_index[idx] = v
 
-        # Fold the per-step overrides into the cumulative (last-value-wins) state per
-        # scenario. This is what the model's mutable constants/points would hold after
-        # a full replay — the import path re-applies it without re-simulating.
-        folded = {}
-        for i in range(n_done):
-            s = settings_by_index.get(i)
-            if not s:
-                continue
-            for m, scs in s.items():
-                for scn, cfg in scs.items():
-                    fm = folded.setdefault(m, {}).setdefault(scn, {"constants": {}, "points": {}})
-                    fm["constants"].update(cfg.get("constants", {}))
-                    fm["points"].update(cfg.get("points", {}))
-
         for _, manager in self.scenario_manager_factory.scenario_managers.items():
             if manager.name not in scenario_managers or manager.type != "sd":
                 continue
@@ -811,10 +827,12 @@ class bptk():
                     replay_scenarios.append(sc_name)
                     continue
                 try:
-                    runner.restore_scenario_state_rust(
-                        sc, manager.name, sc_name, equations, blob,
-                        folded.get(manager.name, {}).get(sc_name), seed=seed,
-                    )
+                    # The session's context as the steps played so far left it - what the
+                    # engine's constants and tables would hold after a full replay
+                    own = runner._session_of(self.session_state, manager.name, sc_name, sc)
+                    context = session_context(own["snapshot"], own["settings_log"], manager.name, sc_name,
+                                              current_step, model=sc.model)
+                    runner.restore_scenario_state_rust(sc, equations, blob, context, seed=seed)
                 except (RustBackendError, ValueError, ImportError, AttributeError) as e:
                     log("[WARN] Rust import_state failed for '{}': {} — replaying instead".format(sc_name, str(e)))
                     sc.rust_model = None
@@ -834,6 +852,7 @@ class bptk():
                     settings=settings_by_index.get(i),
                     backend="rust",
                     seed=seed,
+                    session=self.session_state,
                 )
 
     def session_results(self, index_by_time=True, flat=False):
@@ -884,7 +903,8 @@ class bptk():
                        agent_property_types=None, equations=None, series_names=None,
                        progress_bar=False,
                        return_format = "df",
-                       backend = None
+                       backend = None,
+                       settings = None
                        ):
 
         """Run a set of scenarios.
@@ -914,6 +934,10 @@ class bptk():
                 Execution backend: 'python' or 'rust'. Only applies to SD scenarios.
                 None uses the instance's ``default_backend``, which is 'python' unless
                 configured otherwise.
+            settings: Dict (Default=None).
+                Constants, points and runspecs for this run only, as
+                {scenario_manager: {scenario: {"constants": .., "points": .., "runspecs": ..}}}.
+                They apply on top of the scenarios' own; the scenarios are not changed.
 
         Returns:
             Based on the return_format value, results are returned as df, dict, or a json string
@@ -976,11 +1000,11 @@ class bptk():
 
                 runner = HybridRunner(self.scenario_manager_factory)
 
-                simulation_results += [runner.run_scenario(
+                simulation_results += [runner.run_scenarios(
                     scenarios=[scenario for scenario in manager.scenarios.keys() if scenario in scenarios],
                     agents=agents, agent_states=agent_states, agent_properties=agent_properties,
                     agent_property_types=agent_property_types, progress_bar=progress_bar,
-                    scenario_managers=[manager.name],
+                    scenario_manager=manager.name,
                     abm_results_dict=abm_results_dict,
                     return_format=return_format
                 )]
@@ -991,13 +1015,14 @@ class bptk():
                 runner = SdRunner(self.scenario_manager_factory)
 
                 consumed_scenarios += [scenario for scenario in manager.scenarios.keys() if scenario in scenarios]
-                simulation_results += [runner.run_scenario(
+                simulation_results += [runner.run_scenarios(
                     scenarios=[scenario for scenario in manager.scenarios.keys() if scenario in scenarios],
                     equations=equations,#should check for valid equations here
-                    scenario_managers=[manager.name],
+                    scenario_manager=manager.name,
                     sd_results_dict=sd_results_dict,
                     return_format=return_format,
-                    backend=backend
+                    backend=backend,
+                    settings=(settings or {}).get(manager.name)
                 )]
 
         ## Check whether one or many scenarios / scenario managers were not simulated. This means, they were not defined!
@@ -1242,7 +1267,8 @@ class bptk():
             for manager in managers:
                 if scenario in manager.scenarios.keys():
                     models += [manager.scenarios[scenario].model]
-                    df = lookup_data(manager.scenarios[scenario].model, lookup_names)
+                    df = lookup_data(manager.scenarios[scenario].model, lookup_names,
+                                     points=manager.scenarios[scenario].points)
                     columns = {}
                     for column in df.columns:
                         columns[column] = manager.name + "_" + scenario + "_" + column
@@ -1287,36 +1313,10 @@ class bptk():
         log("[INFO] BPTK API: Got destroy signal. Stopping all threads that are running in background")
         self.scenario_manager_factory.destroy()
 
-    def reset_scenario_cache(self, scenario_manager="", scenario=""):
-        """Resets only the interal cache (equation results) of a scenario, does not re-read from storage
-
-        Args:
-            scenario_manager: String
-                Name of scenario manager for lookup.
-            scenario: String.
-                Name of scenario.
-        """
-        #TODO: most of this code should be part of the scenario itself
-
-        scenario = self.scenario_manager_factory.get_scenario(scenario_manager=scenario_manager, scenario=scenario)
-        scenario.reset_cache()
-
-    def _set_scenario_cache(self, scenario_manager="", scenario="", cache=None):
-        scenario = self.scenario_manager_factory.get_scenario(scenario_manager=scenario_manager, scenario=scenario)
-        scenario._set_cache(cache)
-
-    def _set_scenario_settings(self, scenario_manager="", scenario="", settings=None):
-        scenario = self.scenario_manager_factory.get_scenario(scenario_manager=scenario_manager, scenario=scenario)
-        scenario.configure_settings(settings)    
-
-    def _get_scenario_cache(self, scenario_manager="", scenario="", cache=None):
-        scenario = self.scenario_manager_factory.get_scenario(scenario_manager=scenario_manager, scenario=scenario)
-        return scenario._get_cache()
-
     def reset_scenario(self, scenario_manager, scenario):
         """Reset a scenario
 
-        Reload a scenario from its file. All scenarios for the relevant file are reloaded. NOTE: If the scenario wasn't defined via a file, this removes the scenario from the scenario manager. If you just want to reset the scenario memory, call reset_scenario_cache.
+        Reload a scenario from its file. All scenarios for the relevant file are reloaded. NOTE: If the scenario wasn't defined via a file, this removes the scenario from the scenario manager.
 
         Args:
             scenario_manager: String.
@@ -1681,20 +1681,15 @@ class bptk():
             # generate all combinations of the settings
             dimensions = [interactive_settings[key] for key in interactive_settings]
             settings = list(itertools.product(*tuple(itertools.starmap(np.arange, dimensions))))
-            # now apply the settings to the scenario
-            scenario = self.get_scenario(scenario_manager, interactive_scenario)
+            # each combination is a run of its own; the scenario stays as it is
             interactive_dfs = []
             for setting in settings:
-                for setting_index, key in enumerate(interactive_settings):
-                    scenario.set_property_value(key, setting[setting_index])
-                self.reset_scenario_cache(
-                    scenario_manager=scenario_manager,
-                    scenario=interactive_scenario)
-                df = self.plot_scenarios(
+                constants = {key: setting[setting_index] for setting_index, key in enumerate(interactive_settings)}
+                df = self.run_scenarios(
                     scenario_managers=[scenario_manager],
                     scenarios=[interactive_scenario],
                     equations=interactive_equations,
-                    return_df=True
+                    settings={scenario_manager: {interactive_scenario: {"constants": constants}}}
                 )
                 # add columns for the settings
                 for setting_index, key in enumerate(interactive_settings):

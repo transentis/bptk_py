@@ -20,6 +20,7 @@ pub fn model_with_specs(starttime: f64, stoptime: f64, dt: f64) -> SdModel {
         graphical_functions: HashMap::new(),
         eval_order: Vec::new(),
         init_order: Vec::new(),
+        feeds_stock: Vec::new(),
         callback_names: Vec::new(),
         #[cfg(feature = "python")]
         callbacks: Vec::new(),

@@ -11,7 +11,7 @@ import pytest
 import pandas as pd
 from pandas._testing import assert_frame_equal
 
-from BPTK_Py import Model, RustBackendError
+from BPTK_Py import Model, RustBackendError, ScenarioValueError
 import BPTK_Py
 import BPTK_Py.logger.logger as logmod
 from BPTK_Py.sddsl import functions as sd
@@ -570,6 +570,25 @@ class TestRustBackendRefusal:
             model.simulate(["out"], backend="rust")
 
 
+    @pytest.mark.parametrize("settings, cause", [
+        ({"points": {"t": [[0.0, 1.0], [0.0, 2.0]]}}, "two points at x=0.0"),
+        ({"runspecs": {"starttime": 0.0, "stoptime": 3.0, "dt": 0.0}}, "dt must be positive"),
+    ], ids=["table", "runspecs"])
+    def test_what_the_engine_cannot_run_is_named(self, settings, cause):
+        """A value that is a number and still cannot run - a table with two points at one
+        x, a step of zero - is refused by the engine, naming it."""
+        model = Model(starttime=0, stoptime=3, dt=1, name="engine_refuses")
+        model.points["t"] = [[0.0, 1.0], [1.0, 1.0]]
+        model.converter("out").equation = sd.lookup(sd.time(), "t")
+        bptk = BPTK_Py.bptk()
+        bptk.register_scenario_manager({"mgr": {"model": model}})
+        bptk.register_scenarios(scenarios={"base": {}}, scenario_manager="mgr")
+
+        with pytest.raises(RustBackendError, match=cause):
+            bptk.run_scenarios(scenario_managers=["mgr"], scenarios=["base"], equations=["out"],
+                               backend="rust", settings={"mgr": {"base": settings}})
+
+    @pytest.mark.allow_rust_unused
     def test_a_non_numeric_constant_raises(self):
         model = Model(starttime=0, stoptime=5, dt=1, name="non_numeric_const")
         stock = model.stock("stock")
@@ -587,7 +606,8 @@ class TestRustBackendRefusal:
             scenario_manager="mgr",
         )
 
-        with pytest.raises(RustBackendError, match="non-numeric"):
+        # Refused before the engine loads the model, as on the Python engine
+        with pytest.raises(ScenarioValueError, match="no number"):
             bptk.run_scenarios(scenario_managers=["mgr"], scenarios=["base"],
                                equations=["stock"], backend="rust")
 
@@ -1022,10 +1042,10 @@ class TestStochasticFunctions:
 # ---------------------------------------------------------------------------
 
 def _run_session_history(bptk, scenario_managers, scenarios, equations, steps,
-                         settings_per_step=None, backend="python", seed=None):
+                         settings_per_step=None, backend="python", seed=None, dt=None):
     """Drive a session for `steps` calls; return the list of run_step results."""
     bptk.begin_session(scenarios=scenarios, scenario_managers=scenario_managers,
-                       equations=equations, backend=backend, seed=seed)
+                       equations=equations, backend=backend, seed=seed, dt=dt)
     history = []
     try:
         for i in range(steps):
@@ -1475,7 +1495,7 @@ class TestRunStepLifecycle:
 # ---------------------------------------------------------------------------
 
 def _resume_history(builder, scenario_managers, scenarios, equations, total_steps,
-                    break_after, settings_per_step=None, backend="rust", seed=None):
+                    break_after, settings_per_step=None, backend="rust", seed=None, dt=None):
     """Run `break_after` steps on one bptk, snapshot its session_state, then run
     the remaining steps on a *fresh* bptk seeded with that snapshot — mimicking a
     process restart where the in-memory engine state is lost. Returns the full
@@ -1487,7 +1507,7 @@ def _resume_history(builder, scenario_managers, scenarios, equations, total_step
 
     first = builder()
     first.begin_session(scenarios=scenarios, scenario_managers=scenario_managers,
-                        equations=equations, backend=backend, seed=seed)
+                        equations=equations, backend=backend, seed=seed, dt=dt)
     history = []
     for i in range(break_after):
         history.append(first.run_step(settings=_settings_at(i)))
@@ -1737,23 +1757,6 @@ class TestRustResume:
                                   settings_per_step=s)
         for i in range(11):
             _assert_step_dicts_equal(single[i], resumed[i], i)
-
-    def test_restore_rejects_non_numeric_constant(self):
-        """restore_scenario_state_rust guards against a non-numeric baseline
-        constant (defensive symmetry with the first-step init path)."""
-        from BPTK_Py.scenariorunners.sd_runner import SdRunner
-        b = _build_simple_bptk()
-        b.begin_session(scenarios=["base"], scenario_managers=["mgr"],
-                        equations=["stock", "flow"], backend="rust")
-        b.run_step()
-        blob = b.session_state["rust_state"]["mgr"]["base"]
-        sc = b.scenario_manager_factory.get_scenario(scenario_manager="mgr", scenario="base")
-        sc.rust_model = None
-        sc.constants = {"constant": "not_a_number"}
-        runner = SdRunner(b.scenario_manager_factory)
-        with pytest.raises(RustBackendError, match="non-numeric"):
-            runner.restore_scenario_state_rust(sc, "mgr", "base", ["stock", "flow"], blob, None)
-        b.end_session()
 
     def test_resume_with_per_step_overrides(self):
         """Resume must replay the recorded per-step settings, not just advance the
@@ -2424,10 +2427,10 @@ class TestASessionCannotChangeEngines:
         """Make the Rust step path raise once the session has reached `threshold`."""
         original = SdRunner._run_scenario_step_rust
 
-        def maybe_raise(self, sc, step, settings, scenario_manager, scenario, equations, seed=None):
+        def maybe_raise(self, sc, step, settings, scenario_manager, scenario, equations, context, seed=None):
             if float(step) >= threshold:
                 raise ValueError("simulated engine failure")
-            return original(self, sc, step, settings, scenario_manager, scenario, equations, seed=seed)
+            return original(self, sc, step, settings, scenario_manager, scenario, equations, context, seed=seed)
 
         monkeypatch.setattr(SdRunner, "_run_scenario_step_rust", maybe_raise)
 
@@ -3101,19 +3104,20 @@ def _bptk_of(model, scenarios=None):
     return b
 
 
-def _session_parity(build, equations, steps, settings=None, resume_at=None):
+def _session_parity(build, equations, steps, settings=None, resume_at=None, dt=None):
     """The same session on both engines, step by step: values and `[ERROR]` lines. With
     `resume_at`, the Rust session is also restarted there from its state and compared."""
     python, python_errors = _errors_of(lambda: _run_session_history(
-        _bptk_of(build()), ["mgr"], ["base"], equations, steps, settings_per_step=settings))
+        _bptk_of(build()), ["mgr"], ["base"], equations, steps, settings_per_step=settings, dt=dt))
     rust, rust_errors = _errors_of(lambda: _run_session_history(
-        _bptk_of(build()), ["mgr"], ["base"], equations, steps, settings_per_step=settings, backend="rust"))
+        _bptk_of(build()), ["mgr"], ["base"], equations, steps, settings_per_step=settings, backend="rust",
+        dt=dt))
     for i in range(steps):
         _assert_step_dicts_equal(python[i], rust[i], i)
     assert python_errors == rust_errors
     if resume_at is not None:
         resumed = _resume_history(lambda: _bptk_of(build()), ["mgr"], ["base"], equations, steps,
-                                  break_after=resume_at, settings_per_step=settings)
+                                  break_after=resume_at, settings_per_step=settings, dt=dt)
         for i in range(steps):
             _assert_step_dicts_equal(python[i], resumed[i], i)
     return python
@@ -3139,8 +3143,9 @@ class TestSessionParityAfter340:
             model.converter("past").equation = sd.previous(model, inflow, 0.0)
             model.converter("value").equation = sd.npv(model, inflow, 0.1, 0.0)
             return model
+        # A session steps by 1 over a model stepping by 0.5
         history = _session_parity(build, ["stock", "inflow", "past", "value"], 7,
-                                  settings=_constants_at(2, rate=10.0), resume_at=4)
+                                  settings=_constants_at(2, rate=10.0), resume_at=4, dt=1.0)
         # The model step from 1.5 to 2 still flows at the old rate, the two after it at the new
         assert history[2]["mgr"]["base"]["stock"][2.0] == 2.0
         assert history[3]["mgr"]["base"]["stock"][3.0] == 12.0
@@ -3194,7 +3199,8 @@ class TestSessionParityAfter340:
             model.converter("so_far").equation = sd.lookuparea("tab", None, sd.time())
             return model
         settings = [None, None, {"mgr": {"base": {"points": {"tab": [[0, 0], [2, 4], [10, 4]]}}}}]
-        history = _session_parity(build, ["forward", "backward", "whole", "so_far"], 9, settings=settings, resume_at=4)
+        history = _session_parity(build, ["forward", "backward", "whole", "so_far"], 9, settings=settings, resume_at=4,
+                                  dt=1.0)
         assert history[2]["mgr"]["base"]["whole"][2.0] == 36.0
 
     def test_array_methods_and_a_division_by_zero(self):

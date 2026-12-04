@@ -45,7 +45,8 @@ class Biflow(Element):
     def build_function_string(self):
         constraint = getattr(self, "_constraint", None)
         if constraint is None:
-            self._function_string = "lambda model, t: {}".format(_source(self.equation))
+            self._function_string = "lambda model, t: model._biflow('{}', {}, t)".format(
+                self.name, _source(self.equation))
             return
         # A biflow of a non-negative stock is cut back by that stock while it drains it.
         wanted = 0 if self.equation is None else self.equation

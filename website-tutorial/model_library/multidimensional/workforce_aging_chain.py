@@ -346,9 +346,6 @@ def _(bptk_workforce, junior_hiring, junior_promotion, mid_promotion, mo, senior
     _scenario.constants["promotion_rate[junior]"] = junior_promotion.value
     _scenario.constants["promotion_rate[mid]"] = mid_promotion.value
     _scenario.constants["attrition_rate[senior]"] = senior_attrition.value
-    bptk_workforce.reset_scenario_cache(
-        scenario_manager="smWorkforce", scenario="interactive"
-    )
 
     def _diagram(equations, names, title, y_label):
         axes = bptk_workforce.plot_scenarios(

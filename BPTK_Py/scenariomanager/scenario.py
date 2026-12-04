@@ -10,7 +10,6 @@
 # MIT License
 
 ### IMPORTS
-from ..logger import log
 from copy import deepcopy
 ###
 
@@ -46,7 +45,6 @@ class SimulationScenario():
         self.dictionary = deepcopy(dictionary)
         self.scenario_manager = scenario_manager_name
         self.model = model
-        self.sd_simulation = None # stores a live simulation when running a session
 
         # Rust backend stepping state. Populated by SdRunner._run_scenario_step_rust
         # on the first step of a Rust-backed session; cleared in bptk.end_session.
@@ -54,15 +52,9 @@ class SimulationScenario():
         self._rust_initial = None
         self._rust_initial_returned = False
 
-        self.stoptime = 0.0
-        self.starttime = 0.0
-        self.dt = 0.0
+        # The runspecs the scenario sets itself; the others are its model's
+        self.runspecs = {}
 
-        if model is not None:
-            self.stoptime = model.stoptime
-            self.starttime = model.starttime
-            self.dt = model.dt
- 
         if "constants" in dictionary:
             # Overwrite base constants (if any)
             self.constants = deepcopy(dictionary["constants"])
@@ -71,11 +63,6 @@ class SimulationScenario():
 
         if "points" in dictionary:
             self.points = deepcopy(dictionary["points"])
-            if model is not None:
-                # Merged into a dict of the model's own: the scenario names the tables it
-                # changes, and every other table of the model stays. Replacing the dict
-                # dropped them, and a model shared with other scenarios is not written to.
-                self.model.points = {**self.model.points, **self.points}
         else:
             self.points = {}
 
@@ -111,95 +98,38 @@ class SimulationScenario():
         """Take starttime, stoptime and dt from the dictionary's runspecs, where it has them."""
         for spec in ("starttime", "stoptime", "dt"):
             if spec in dictionary.get("runspecs", {}):
-                setattr(self, spec, dictionary["runspecs"][spec])
+                self.runspecs[spec] = dictionary["runspecs"][spec]
 
-    def configure_settings(self, dictionary):
-        if "constants" in dictionary:
-            # Overwrite base constants (if any)
-            for key, value in dictionary["constants"].items():
-                self.constants[key] = value
-            self._refuse_stocks_among_constants()
-
-        if "points" in dictionary:
-            for key, value in dictionary["points"].items():
-                self.points[key] = value
-                if self.model is not None:
-                    self.model.points[key] = value
-
-        self._apply_runspecs(dictionary)
-
-
-
+    def _runspec(self, spec):
+        """The scenario's own value of `spec`, else its model's - read on every access, so
+        a model instantiated after the scenario was registered is honoured as well."""
+        if spec in self.runspecs:
+            return self.runspecs[spec]
+        return getattr(self.model, spec, 0.0) if self.model is not None else 0.0
 
     @property
-    def sd_simulation(self):
-        return self.__sd_simulation
-    
-    @sd_simulation.setter
-    def sd_simulation(self,sd_simulation):
-        self.__sd_simulation=sd_simulation
+    def starttime(self):
+        return self._runspec("starttime")
 
-    def reset_cache(self):
-        for key in self.model.memo.keys():
-            self.model.memo[key] = {}
-        self.sd_simulation = None
+    @starttime.setter
+    def starttime(self, value):
+        self.runspecs["starttime"] = value
 
-    def _set_cache(self,cache):
-        self.model.memo = cache
-        # A restored cache holds values, which the next reset has to clear
-        self.model._memo_filled = True
+    @property
+    def stoptime(self):
+        return self._runspec("stoptime")
 
-    def _get_cache(self):
-        return self.model.memo
+    @stoptime.setter
+    def stoptime(self, value):
+        self.runspecs["stoptime"] = value
 
-    def setup_constants(self):
-        """
-        Sets up the constants of the simulation model upon scenario manager initialization
-        :return: None
-        """
+    @property
+    def dt(self):
+        return self._runspec("dt")
 
-        if self.model is not None:
-            self._refuse_stocks_among_constants()
-
-            for constant, value in self.constants.items():
-                if type(value) == str:
-                    self.model.equations[constant] = eval("lambda t : " + value)
-                    log("[INFO] {}, {}: Changed constant {} to {}".format(self.scenario_manager, self.name, constant,
-                                                                              str(value)))
-                elif type(value) == int or type(value) == float:
-                    self.model.equations[constant] = eval("lambda t: " + str(value))
-                    log("[INFO] {}, {}: Changed constant {} to {}".format(self.scenario_manager, self.name, constant,
-                                                                              str(value)))
-                else:
-                    log("[ERROR] Invalid type for constant {}: {}".format(constant, str(value)))
-
-        else:
-            log(
-                "[ERROR] Attempted to initialize constants of a model before the model is available for Model {}".format(
-                    self.name))
-
-    def setup_points(self):
-        """
-        Sets up the points of the simulation model upon scenario manager initialization
-        :return: None
-        """
-
-        if self.model is not None:
-            for name, value in self.points.items():
-                if type(value) == str:
-                    self.model.points[name] = eval(value)
-                    log("[INFO] {}, {}: Changed points {} to {}".format(self.scenario_manager, self.name, name, str(value)))
-                elif type(value) == list:
-                    self.model.points[name] = value
-                    log("[INFO] {}, {}: Changed points {} to {}".format(self.scenario_manager, self.name, name, str(value)))
-                else:
-                    log("[ERROR] Invalid type for points {}: {}".format(name, str(value)))
-
-
-        else:
-            log(
-                "[ERROR] Attempted to initialize points of a model before the model is available for Model {}".format(
-                    self.name))
+    @dt.setter
+    def dt(self, value):
+        self.runspecs["dt"] = value
 
     # needed to provide interface compatibility with abm scenarios (i.e. abm model class)
     def set_property_value(self, name, value):

@@ -149,9 +149,6 @@ def _(bptk_1, change_rate_slider, delay_slider, mo):
     scenario = bptk_1.get_scenario("smLimits_to_growth", "interactive")
     scenario.constants["delay_resource_adequacy"] = delay_slider.value
     scenario.constants["fractional_change"] = change_rate_slider.value
-    bptk_1.reset_scenario_cache(
-        scenario_manager="smLimits_to_growth", scenario="interactive"
-    )
 
     _axes = bptk_1.plot_scenarios(
         scenario_managers=["smLimits_to_growth"],

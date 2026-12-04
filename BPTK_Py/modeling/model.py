@@ -9,8 +9,11 @@
 # Copyright (c) 2019-2026 transentis labs GmbH
 # MIT License
 
+import json
+import numbers
 import random
 import threading
+from contextlib import contextmanager
 
 import numpy as np
 from scipy.interpolate import interp1d
@@ -35,45 +38,91 @@ _evaluation = threading.local()
 # loaded engine model, so the answer would be quietly computed from a different model.
 _rust_callback = threading.local()
 
+# The run context each model computes in on this thread, by the model's id. A run makes its
+# context active for its duration (`Model.running`); while it is, the model reads its
+# runspecs, memo, held draws, constants and tables from there. Per thread, so that two
+# requests running the same model at once each see their own.
+_active_contexts = threading.local()
+# How many contexts are active, on all threads. While none is, the model's attributes are
+# read without asking the thread-local - the case of every run that is not a scenario's.
+_contexts_running = [0]
+
+
+def _active_context(model):
+    if not _contexts_running[0]:
+        return None
+    by_model = getattr(_active_contexts, "by_model", None)
+    return by_model.get(id(model)) if by_model else None
+
 
 from .agent import Agent
 from .event import Event
 from ..logger import log
-from ..exceptions import CyclicDependencyError, RustBackendError, rust_backend_error
+from ..exceptions import CyclicDependencyError, rust_backend_error
 from ..sddsl import Constant, Converter, Conveyor, Flow, Biflow, NaryOperator, Stock
-from ..sddsl.sddsl_builtins import division_by_zero_message, invalid_argument_message
+from ..sddsl.operators import Operator
+from ..sddsl.sddsl_builtins import division_by_zero_message, invalid_argument_message, nan_flow_message
 from ..util.lookup_data import lookup_points
 
 
-def load_rust_model(model, constants=None, runspecs=None, scenario_name=None):
+def load_rust_model(model, context=None):
     """Load `model` into a fresh Rust engine and return the engine's model.
 
-    `constants` are a scenario's overrides, `runspecs` its (starttime, stoptime, dt).
-    Lookup overrides need no step here: a scenario bakes them into the model's points
-    when it is registered, so `to_json()` already carries them.
+    `context` is the `RunContext` of the run: its constants, tables and runspecs are set
+    on the engine's model one by one, so the engine computes with them whatever the model
+    itself holds. Without a context the model runs as it is.
+
+    A table the model reads but does not hold - one only the scenario supplies - goes
+    into the model's JSON, since the engine refuses to load a lookup of a table it does
+    not know.
 
     Raises `RustBackendError` for every reason the engine cannot take the model - no
-    engine installed, a model without serialization, a constant that is not a number.
+    engine installed, a model without serialization, specs it cannot run. A value that
+    is no number, or a name the model does not have, does not get this far: the run
+    context refuses it.
     """
     try:
         from BPTK_Py._rust_engine import RustSdEngine
 
-        rust_model = RustSdEngine().load_model(model.to_json())
+        source = model.to_json()
+        supplied = {name: {"points": points} for name, points in (context.points if context else {}).items()
+                    if name not in model.points}
+        if supplied:
+            data = json.loads(source)
+            data.setdefault("graphical_functions", {}).update(supplied)
+            source = json.dumps(data)
+        rust_model = RustSdEngine().load_model(source)
         model.register_rust_functions(rust_model)
     except (ValueError, AttributeError, ImportError) as error:
         raise rust_backend_error(error) from error
 
-    for name, value in (constants or {}).items():
-        if not isinstance(value, (int, float)):
-            raise RustBackendError(
-                "Scenario '{}' overrides the constant '{}' with a non-numeric "
-                "value, which the Rust engine has no place for.".format(scenario_name, name))
-        rust_model.set_constant(name, float(value))
+    if context is None:
+        return rust_model
 
-    if runspecs is not None:
-        rust_model.set_runspecs(*(float(spec) for spec in runspecs))
+    set_rust_points(rust_model, context.points)
+    try:
+        for name, value in context.constants.items():
+            rust_model.set_constant(name, float(value))
+        rust_model.set_runspecs(*(float(spec) for spec in context.runspecs))
+    except ValueError as error:
+        raise rust_backend_error(error) from error
 
     return rust_model
+
+
+def set_rust_points(rust_model, points):
+    """Set every table of `points` on the engine's model `rust_model`.
+
+    The engine takes a table as (x, y) tuples; settings that came through JSON carry
+    lists. The points are numbers already: the run context refuses anything else before
+    a value gets this far.
+    """
+    for name, table in points.items():
+        pairs = [(float(x), float(y)) for x, y in table]
+        try:
+            rust_model.set_points(name, pairs)
+        except ValueError as error:
+            raise rust_backend_error(error) from error
 
 
 def _leaf_list(leaves, quote):
@@ -155,6 +204,8 @@ class Model:
         # Elements whose builtin has been reported for an invalid argument; once is enough
         # per element until the cache is reset, or a run of many steps repeats one line.
         self.invalid_arguments_reported = set()
+        # What the stocks' equations read, for the report of a NaN flow; None until asked
+        self._stock_reads = None
         # Unseeded draws held for their sample, by call, cell and the time the sample began
         self._held_draws = {}
 
@@ -166,6 +217,90 @@ class Model:
     @property
     def model(self):
         return self
+
+    # The runspecs, the memo and the held draws belong to the run. While a run context is
+    # active they are the context's; otherwise the model's own, which hold its defaults.
+    # Generated code reads them as `model.dt`, `model.memo` and so on, so they stay
+    # attributes to it.
+
+    @property
+    def starttime(self):
+        if _contexts_running[0]:
+            context = _active_context(self)
+            if context is not None:
+                return context.starttime
+        return self._starttime
+
+    @starttime.setter
+    def starttime(self, value):
+        self._starttime = value
+
+    @property
+    def stoptime(self):
+        if _contexts_running[0]:
+            context = _active_context(self)
+            if context is not None:
+                return context.stoptime
+        return self._stoptime
+
+    @stoptime.setter
+    def stoptime(self, value):
+        self._stoptime = value
+
+    @property
+    def dt(self):
+        if _contexts_running[0]:
+            context = _active_context(self)
+            if context is not None:
+                return context.dt
+        return self._dt
+
+    @dt.setter
+    def dt(self, value):
+        self._dt = value
+
+    @property
+    def memo(self):
+        if _contexts_running[0]:
+            context = _active_context(self)
+            if context is not None:
+                return context.memo
+        return self._memo
+
+    @memo.setter
+    def memo(self, value):
+        self._memo = value
+
+    @property
+    def _held_draws(self):
+        context = _active_context(self)
+        return self._own_held_draws if context is None else context.held_draws
+
+    @_held_draws.setter
+    def _held_draws(self, value):
+        self._own_held_draws = value
+
+    @contextmanager
+    def running(self, context):
+        """Compute in `context` for the duration of the block, on this thread.
+
+        The model is read, never written to: what the run overrides, and what it computes,
+        stays in the context and is gone with it.
+        """
+        by_model = getattr(_active_contexts, "by_model", None)
+        if by_model is None:
+            by_model = _active_contexts.by_model = {}
+        previous = by_model.get(id(self))
+        by_model[id(self)] = context
+        _contexts_running[0] += 1
+        try:
+            yield context
+        finally:
+            _contexts_running[0] -= 1
+            if previous is None:
+                del by_model[id(self)]
+            else:
+                by_model[id(self)] = previous
 
     def set_scenario_manager(self, scenario_manager):
         """Set the name of the scenario manager that is handling this model. Used by bptk during scenario registration.
@@ -521,8 +656,9 @@ class Model:
 
             # The value lives in self.properties only, as for an agent. A copy in
             # __dict__ would be found before __getattr__ and go stale on the next
-            # set_property_value. A real attribute of the same name is still updated.
-            if name not in self.__dict__:
+            # set_property_value. A real attribute of the same name is still updated -
+            # one in __dict__, or one of the class's properties, such as `dt`.
+            if name not in self.__dict__ and not isinstance(getattr(type(self), name, None), property):
                 return
 
         super().__setattr__(name, value)
@@ -934,6 +1070,9 @@ class Model:
     def _lookup_table(self, points):
         # A table named in the model, or one written inline - in the order interpolation needs
         if type(points) is str:
+            context = _active_context(self)
+            if context is not None and points in context.points:
+                return lookup_points(points, context.points[points])
             if points not in self.points:
                 raise ValueError("Lookup of a table the model does not have: '{}'".format(points))
             return lookup_points(points, self.points[points])
@@ -1031,16 +1170,39 @@ class Model:
                 "running with, so the answer would come from somewhere else. A function "
                 "that needs a model value takes it as an argument.".format(equation))
 
-        #normalize the arg
+        context = _active_context(self)
+        timed = None
+        if context is None:
+            dt, starttime, memo = self._dt, self._starttime, self._memo
+        else:
+            timed = context.timed_constants.get(equation)
+            if timed is None:
+                constant = context.constants.get(equation)
+                if constant is not None:
+                    return constant
+            dt, starttime, memo = context.dt, context.starttime, context.memo
 
-        normalized_arg= fp.normalize(arg, self.dt, self.starttime, max(fp.scale(self.starttime), fp.scale(self.dt)))
+        normalized_arg = fp.normalize(arg, dt, starttime, max(fp.scale(starttime), fp.scale(dt)))
+
+        if timed is not None:
+            # Set by a session's steps: the value in effect at the time asked for - a delay
+            # looking back gets the one of its own time. Before the first step that set it,
+            # the constant is what the session began with.
+            value = None
+            for time, set_to in timed:
+                if time > normalized_arg:
+                    break
+                value = set_to
+            if value is None:
+                value = context.constants.get(equation)
+            if value is not None:
+                return value
         try:
-            mymemo = self.memo[equation]
-        except:
+            mymemo = memo[equation]
+        except KeyError:
             # In case the equation does not exist in memo
-            self.memo[equation] = {}
-            mymemo = self.memo[equation]
-        if normalized_arg in mymemo.keys():
+            mymemo = memo[equation] = {}
+        if normalized_arg in mymemo:
             return mymemo[normalized_arg]
 
         key = (id(self), equation, normalized_arg)
@@ -1106,6 +1268,43 @@ class Model:
             return
         self.invalid_arguments_reported.add(element)
         log(division_by_zero_message(element, t))
+
+    def report_nan_flow(self, flow, t):
+        """Log that `flow` gave NaN, once per element and in the same set as an invalid
+        argument: its stock is NaN from then on, and nobody would be told why. A flow that
+        feeds no stock only computes a value, as a converter does, and is not reported."""
+        if flow in self.invalid_arguments_reported or flow not in self._flows_into_stocks():
+            return
+        self.invalid_arguments_reported.add(flow)
+        log(nan_flow_message(flow, t))
+
+    def _flows_into_stocks(self):
+        """The names the equations of the stocks read directly, found once per structure."""
+        if self._stock_reads is None:
+            from ..sddsl.element import Element
+            from ..sddsl.operators import Operator
+
+            def names(expression):
+                if isinstance(expression, Element):
+                    return {expression.name}
+                if isinstance(expression, Operator):
+                    return set().union(*(names(operand) for operand in expression.operands()))
+                return set()
+            self._stock_reads = set().union(*(names(stock.equation) for stock in self.stocks.values()))
+        return self._stock_reads
+
+    def _uniflow(self, flow, value, t):
+        """A uniflow's value: never negative, but NaN stays NaN and is reported."""
+        if value != value:
+            self.report_nan_flow(flow, t)
+            return value
+        return max(0, value)
+
+    def _biflow(self, flow, value, t):
+        """A biflow's value, reported if it is NaN."""
+        if value != value:
+            self.report_nan_flow(flow, t)
+        return value
 
     def _cyclic_dependency_error(self, pending, key):
         """The error for a loop that closes at `key`, worded as the Rust engine words it.
@@ -1349,6 +1548,31 @@ class Model:
         walk(element)
         return leaves
 
+    def _tables_read(self):
+        """The names of every table a lookup of this model reads - whether the model holds
+        it or not: a model may read a table only its scenario supplies."""
+        names, seen = set(), set()
+
+        def walk(node):
+            if id(node) in seen or isinstance(node, (str, numbers.Number)) or node is None:
+                return
+            seen.add(id(node))
+            if isinstance(node, (list, tuple)):
+                for item in node:
+                    walk(item)
+            elif isinstance(node, Operator):
+                points = getattr(node, "points", None)
+                if isinstance(points, str):
+                    names.add(points.strip('"'))
+                for value in vars(node).values():
+                    walk(value)
+
+        for elements in (self.stocks, self.flows, self.biflows, self.converters, self.constants):
+            for element in elements.values():
+                for value in vars(element).values():
+                    walk(value)
+        return names
+
     def reset_cache(self):
         """Reset cache of all System Dynamics equations and of the ABM data collector
         """
@@ -1364,6 +1588,7 @@ class Model:
             self._memo_filled = False
 
         self.invalid_arguments_reported = set()
+        self._stock_reads = None
         # Unseeded draws held for their sample are drawn afresh, as every other value is
         self._held_draws = {}
         self._structure_version += 1

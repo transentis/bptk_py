@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>rk4_stateless_loops</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="RK4" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>10</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="s_gf">
+				<eqn>50</eqn>
+				<inflow>i_gf</inflow>
+			</stock>
+			<stock name="s_if">
+				<eqn>80</eqn>
+				<outflow>o_if</outflow>
+			</stock>
+			<stock name="s_min">
+				<eqn>80</eqn>
+				<outflow>o_min</outflow>
+			</stock>
+			<stock name="s_exp">
+				<eqn>0</eqn>
+				<inflow>i_exp</inflow>
+			</stock>
+			<stock name="s_int">
+				<eqn>80</eqn>
+				<outflow>o_int</outflow>
+			</stock>
+			<stock name="s_logistic">
+				<eqn>1</eqn>
+				<inflow>i_logistic</inflow>
+			</stock>
+			<flow name="i_gf">
+				<eqn>s_gf</eqn>
+				<gf>
+					<xscale min="0" max="100"/>
+					<yscale min="0" max="20"/>
+					<ypts>0,2,10,15,18,20</ypts>
+				</gf>
+			</flow>
+			<flow name="o_if">
+				<eqn>IF s_if &gt; 50 THEN 10 ELSE 2</eqn>
+			</flow>
+			<flow name="o_min">
+				<eqn>MIN(s_min * 0.3, 8)</eqn>
+			</flow>
+			<flow name="i_exp">
+				<eqn>EXP(-s_exp / 50) * 10</eqn>
+			</flow>
+			<flow name="o_int">
+				<eqn>INT(s_int / 10)</eqn>
+			</flow>
+			<flow name="i_logistic">
+				<eqn>0.8 * s_logistic * (1 - s_logistic / 100)</eqn>
+			</flow>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="s_gf"/>
+				<stock x="350" y="250" name="s_if"/>
+				<stock x="350" y="400" name="s_min"/>
+				<stock x="350" y="550" name="s_exp"/>
+				<stock x="350" y="700" name="s_int"/>
+				<stock x="350" y="850" name="s_logistic"/>
+				<flow label_side="bottom" x="238.75" y="100" name="i_gf">
+					<pts>
+						<pt x="150" y="100"/>
+						<pt x="327.5" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="250" name="o_if">
+					<pts>
+						<pt x="372.5" y="250"/>
+						<pt x="550" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="400" name="o_min">
+					<pts>
+						<pt x="372.5" y="400"/>
+						<pt x="550" y="400"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="550" name="i_exp">
+					<pts>
+						<pt x="150" y="550"/>
+						<pt x="327.5" y="550"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="700" name="o_int">
+					<pts>
+						<pt x="372.5" y="700"/>
+						<pt x="550" y="700"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="850" name="i_logistic">
+					<pts>
+						<pt x="150" y="850"/>
+						<pt x="327.5" y="850"/>
+					</pts>
+				</flow>
+				<connector uid="1" angle="0">
+					<from>s_gf</from>
+					<to>i_gf</to>
+				</connector>
+				<connector uid="2" angle="0">
+					<from>s_if</from>
+					<to>o_if</to>
+				</connector>
+				<connector uid="3" angle="0">
+					<from>s_min</from>
+					<to>o_min</to>
+				</connector>
+				<connector uid="4" angle="0">
+					<from>s_exp</from>
+					<to>i_exp</to>
+				</connector>
+				<connector uid="5" angle="0">
+					<from>s_int</from>
+					<to>o_int</to>
+				</connector>
+				<connector uid="6" angle="0">
+					<from>s_logistic</from>
+					<to>i_logistic</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

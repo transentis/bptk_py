@@ -204,7 +204,6 @@ def _(
     scenario.constants["measurement_delay"] = measurement_delay_slider.value
     scenario.constants["decision_delay"] = decision_delay_slider.value
     scenario.constants["action_delay"] = action_delay_slider.value
-    bptk_1.reset_scenario_cache(scenario_manager="smBalancing", scenario="interactive")
 
     _axes = bptk_1.plot_scenarios(
         scenario_managers=["smBalancing"],

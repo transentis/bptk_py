@@ -16,6 +16,9 @@ pub struct SdModel {
     /// Evaluation order for every entity at the start time, where a stock is its initial
     /// value: it follows what that reads, and whatever reads the stock follows it.
     pub init_order: Vec<usize>,
+    /// Per entity, whether the equation of a stock reads it. A flow that gives NaN is
+    /// reported only then: one that feeds no stock only computes a value, as a converter.
+    pub feeds_stock: Vec<bool>,
     /// The Python functions this model calls back into, by slot. A `PyCallback`
     /// expression carries the slot, never the name: the name is resolved once at load
     /// time, the way an entity reference becomes an index. Always empty in a build

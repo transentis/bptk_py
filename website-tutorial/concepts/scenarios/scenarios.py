@@ -116,7 +116,9 @@ def _(mo):
 
     A scenario can also set its own graphical functions in a ``points`` property, as ``scenario100WithPoints`` does for ``productivity``; they replace the ``base_points`` of the same name for that scenario only.
 
-    Values may either be defined using numerical expressions such as ``0.5`` or strings such as ``"4/10"`` which will be converted to ``0.4`` by the framework.
+    Values are numbers: a constant takes a number such as ``0.5``, a graphical function a list of ``[x, y]`` pairs of numbers. Anything else - a string such as ``"4/10"`` too - is refused with a ``ScenarioValueError`` when the scenario runs, and so is a name the model does not have; the message names the scenario and, where there is one, the name that was probably meant.
+
+    A scenario can set its own ``runspecs`` - ``starttime``, ``stoptime`` and ``dt``; whatever it leaves out, it runs with as the model has it.
 
     Spreading scenarios across multiple files for one scenario manager can improve readability in situations with a high number of scenarios.
     """)
@@ -225,11 +227,10 @@ def _(bptk, mo):
 def _(mo):
     mo.md(r"""
     ## Resetting Scenarios
-    After simulating for a while, modifying strategies, constants, and generating beautiful plots, it may be time to reset the simulation. For this purpose, three methods are available:
+    After simulating for a while, modifying strategies, constants, and generating beautiful plots, it may be time to reset the simulation. For this purpose, two methods are available:
 
     * ``reset_scenario(scenario_manager, scenario)``: Delete a specific scenario from memory and reload it from file. Requires the scenario manager's name and the scenario name.
     * ``reset_all_scenarios()``: Reset all scenarios and reload from file
-    * ``reset_scenario_cache(scenario_manager, scenario="")``: To optimize the runtime, scenarios cache the results of previous timesteps and previous runs. In some rare cases, this cache may not be flushed upon scenario modification. Hence, this method resets the simulation model's cache.
 
     For instance, ``bptk.reset_scenario(scenario_manager="smSimpleProjectManagement", scenario="scenario80")`` reloads ``scenario80`` from ``spm.json``, discarding any changes made at runtime.
     """)

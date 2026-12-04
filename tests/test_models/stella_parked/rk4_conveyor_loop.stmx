@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>rk4_conveyor_loop</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="RK4" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>10</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="belt">
+				<eqn>0</eqn>
+				<inflow>entering</inflow>
+				<outflow>exiting</outflow>
+				<conveyor>
+					<len>2</len>
+				</conveyor>
+			</stock>
+			<stock name="behind">
+				<eqn>0</eqn>
+				<inflow>exiting</inflow>
+				<outflow>leaving</outflow>
+			</stock>
+			<flow name="entering">
+				<eqn>10 - behind * 0.5</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="exiting">
+				<non_negative/>
+			</flow>
+			<flow name="leaving">
+				<eqn>behind * 0.3</eqn>
+				<non_negative/>
+			</flow>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="belt"/>
+				<stock x="700" y="100" name="behind"/>
+				<flow label_side="bottom" x="238.75" y="100" name="entering">
+					<pts>
+						<pt x="150" y="100"/>
+						<pt x="327.5" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="525.0" y="100" name="exiting">
+					<pts>
+						<pt x="372.5" y="100"/>
+						<pt x="677.5" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="811.25" y="100" name="leaving">
+					<pts>
+						<pt x="722.5" y="100"/>
+						<pt x="900" y="100"/>
+					</pts>
+				</flow>
+				<connector uid="1" angle="0">
+					<from>behind</from>
+					<to>entering</to>
+				</connector>
+				<connector uid="2" angle="0">
+					<from>behind</from>
+					<to>leaving</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

@@ -547,9 +547,6 @@ def _(bptk_portfolio, gizmo_growth, mo, stripe_price):
     _scenario = bptk_portfolio.get_scenario("smPortfolio", "interactive")
     _scenario.constants["price[north][stripe]"] = stripe_price.value
     _scenario.constants["growth_rate[south][gizmo]"] = gizmo_growth.value
-    bptk_portfolio.reset_scenario_cache(
-        scenario_manager="smPortfolio", scenario="interactive"
-    )
 
     def _diagram(equations, names, title, y_label):
         axes = bptk_portfolio.plot_scenarios(

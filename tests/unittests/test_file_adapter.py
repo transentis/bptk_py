@@ -39,16 +39,6 @@ class TestFileAdapter(unittest.TestCase):
         self.assertIn("Error deleting instance 456:", output)
         self.assertIn("456.json", output)
 
-    def test_is_already_compressed_results(self):
-        fileAdapter = FileAdapter(compress=True, path="path")
-        results_log1={"scenarioManager": {}}
-        results_log2={"scenarioManager": {"scenario": {"value": [0,1,2]}}}
-        results_log3={"scenarioManager": {"scenario": {"value": 1}}}
-
-        self.assertFalse(fileAdapter._is_already_compressed_results(results_log1))
-        self.assertTrue(fileAdapter._is_already_compressed_results(results_log2))
-        self.assertFalse(fileAdapter._is_already_compressed_results(results_log3))
-
     def test_save_instance(self):
         tmpdir = tempfile.TemporaryDirectory()
 
@@ -82,19 +72,46 @@ class TestFileAdapter(unittest.TestCase):
         )
         fileAdapter._save_instance(state=inst2)   
 
-        #file not available
-        fileAdapter2 = FileAdapter(compress=True, path="path")
-        with self.assertRaises(FileNotFoundError):
+        #a directory that cannot be created: its parent is a file
+        blocker = os.path.join(tmpdir.name, "a-file")
+        open(blocker, "w").close()
+        fileAdapter2 = FileAdapter(compress=True, path=os.path.join(blocker, "state"))
+        with self.assertRaises(OSError):
             fileAdapter2._save_instance(state=inst)
-        
+
         tmpdir.cleanup()
 
         content = read_log()
-        self.assertIn("FileAdapter _save_instance called for instance already-compressed", content)     
-        self.assertIn("results_log already compressed for instance already-compressed", content)     
+        self.assertIn("FileAdapter _save_instance called for instance already-compressed", content)
         self.assertIn("FileAdapter _save_instance called for instance already-compressed2", content)
-        self.assertIn("Failed to compress results_log for instance already-compressed2", content)
-        self.assertIn("Failed to write instance already-compressed to file path", content)
+        self.assertIn("Failed to compress results_log", content)
+        self.assertIn("Failed to write instance already-compressed to file", content)
+
+    def test_save_instance_creates_its_directory(self):
+        tmpdir = tempfile.TemporaryDirectory()
+        path = os.path.join(tmpdir.name, "state", "nested")
+        inst = InstanceState(state={"settings_log": {}}, instance_id="new-dir",
+                             time=datetime.datetime(2025, 1, 1), timeout={}, step=1)
+
+        FileAdapter(compress=True, path=path)._save_instance(state=inst)
+
+        self.assertTrue(os.path.isfile(os.path.join(path, "new-dir.json")))
+        tmpdir.cleanup()
+
+    def test_logs_not_yet_written_are_saved_without_a_warning(self):
+        """Between start-instance and begin-session both logs are None."""
+        tmpdir = tempfile.TemporaryDirectory()
+        inst = InstanceState(state={"settings_log": None, "results_log": None},
+                             instance_id="fresh", time=datetime.datetime(2025, 1, 1),
+                             timeout={}, step=0)
+        adapter = FileAdapter(compress=True, path=tmpdir.name)
+
+        adapter.save_instance(inst)
+        loaded = adapter.load_instance("fresh")
+
+        self.assertIsNone(loaded.state["settings_log"])
+        self.assertNotIn("[WARN]", read_log())
+        tmpdir.cleanup()
 
     def test_load_state(self):
         tmpdir = tempfile.TemporaryDirectory()
@@ -189,7 +206,7 @@ class TestFileAdapter(unittest.TestCase):
         instance2 = fileAdapter.load_instance(instance_uuid=instance_id2)        
 
         content = read_log()
-        self.assertIn(f"Failed to decompress results_log for instance {instance_id2}", content)     
+        self.assertIn("Failed to decompress results_log", content)     
 
         self.assertIsInstance(instance2, InstanceState)
         self.assertEqual(instance2.state["results_log"],results_log)

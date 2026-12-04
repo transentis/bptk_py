@@ -962,8 +962,8 @@ def _(mo):
     mo.md(r"""
     Four calls for four timesteps, however many converters read the function - that is
     the cache. A second run repeats them: the cache belongs to one run, and a model
-    reused across two runs with different settings has to be reset. `bptk` does that for
-    you between scenarios; `model.reset_cache()` does it by hand.
+    reused across two runs with different settings has to be reset. `bptk` gives every
+    run a cache of its own; `model.reset_cache()` resets it by hand.
 
     ### A loop needs a stock or a delay
 

@@ -162,9 +162,6 @@ def _(advertising_success, bptk, mo, referral_free_months, referral_program_adop
     scenario.constants["referralProgramAdoption%"] = referral_program_adoption.value
     scenario.constants["referrals"] = referrals.value
     scenario.constants["referralFreeMonths"] = referral_free_months.value
-    bptk.reset_scenario_cache(
-        scenario_manager="smCustomerAcquisition", scenario="interactiveScenario"
-    )
 
     def _diagram(equation, name, title):
         axes = bptk.plot_scenarios(

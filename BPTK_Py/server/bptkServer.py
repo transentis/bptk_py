@@ -16,9 +16,10 @@
 
 from flask import Flask, request, make_response, Response
 from BPTK_Py.logger import logger as log_module
-from BPTK_Py.exceptions import RustBackendError
+from BPTK_Py.exceptions import RustBackendError, ScenarioValueError
 import json
 import copy
+import hmac
 import uuid
 import datetime
 import jsonpickle
@@ -259,18 +260,24 @@ class BptkServer(Flask):
         Initialize the server with the import name and the bptk.
         :param import_name: the name of the application package. Usually __name__. This helps locate the root_path for the blueprint.
         :param bptk: simulations made by the bptk.
-        :param externalize_state_completely: if True and external_state_adapter is provided, instances are deleted after every use to ensure statelessness
+        :param bearer_token: one token as a string, or a list of tokens that are all
+            accepted. A list lets a key be rotated without downtime - the new one is added,
+            the clients move over, the old one is dropped. None (the default) turns
+            authentication off. An empty list is refused, so that "no tokens" cannot be
+            mistaken for "no authentication".
+        :param externalize_state_completely: if True and external_state_adapter is provided, an instance is saved to the adapter after every request and dropped from memory. The adapter is written to only then
         """
         super(BptkServer, self).__init__(import_name)
         self._bptk = bptk_factory() if bptk_factory is not None else None
         self._external_state_adapter = external_state_adapter
         self._instance_manager = InstanceManager(bptk_factory)
-        self._bearer_token = bearer_token
+        self._bearer_tokens = self._normalize_bearer_tokens(bearer_token)
         self._externalize_state_completely = externalize_state_completely
 
         # A model the Rust engine cannot take reaches this far as an exception, from any
         # endpoint that runs one. Registered once rather than wrapped at each call site.
         self.register_error_handler(RustBackendError, self._rust_backend_error_response)
+        self.register_error_handler(ScenarioValueError, self._scenario_value_error_response)
         self.after_request(self._allow_any_origin)
 
         # specifying the routes and methods of the api
@@ -301,21 +308,42 @@ class BptkServer(Flask):
 
         # Note: Cleanup is now handled directly in endpoints via _cleanup_instance_if_needed()
 
+    @staticmethod
+    def _normalize_bearer_tokens(bearer_token):
+        """The accepted tokens as a tuple: none (authentication off), the one string given,
+        or every entry of the list given. An empty list is refused, so "no tokens" cannot
+        pass for "no authentication"."""
+        if bearer_token is None:
+            return ()
+        if isinstance(bearer_token, str):
+            return (bearer_token,)
+        tokens = tuple(bearer_token)
+        if not tokens:
+            raise ValueError(
+                "bearer_token was given as an empty list. Pass None to turn authentication "
+                "off, or at least one token.")
+        if not all(isinstance(token, str) for token in tokens):
+            raise ValueError("every bearer token must be a string")
+        return tokens
+
     def token_required(f):
         @wraps(f)
         def decorated(self, *args, **kwargs):
-            if self._bearer_token is not None:
-                token = None
-                if "Authorization" in request.headers:
-                    token = request.headers["Authorization"].split(" ")[1]
+            if self._bearer_tokens:
+                # "Bearer <token>", and nothing else, carries a token. A header that is
+                # absent, has another scheme, or is the bare word "Bearer" has none - the
+                # last used to reach `split(" ")[1]` and answer 500 instead of 401.
+                parts = request.headers.get("Authorization", "").split(" ", 1)
+                token = parts[1] if len(parts) == 2 and parts[0] == "Bearer" else None
 
                 if token is None:
-                    resp = self._json_response('{"Unauthorized": "Authentication Token is missing!"}', 401)
-                    return resp
+                    return self._json_response('{"Unauthorized": "Authentication Token is missing!"}', 401)
 
-                if token != self._bearer_token:
-                    resp = self._json_response('{"Unauthorized": "Authentication Token is wrong!"}', 401)
-                    return resp
+                # Compared against every accepted token with a constant-time check, so a
+                # rotated-in key is accepted beside the old one and neither comparison
+                # leaks its length through timing.
+                if not any(hmac.compare_digest(token, valid) for valid in self._bearer_tokens):
+                    return self._json_response('{"Unauthorized": "Authentication Token is wrong!"}', 401)
 
             return f(self, *args, **kwargs)
         return decorated
@@ -432,38 +460,18 @@ class BptkServer(Flask):
         log_module.log("[INFO] Running scenarios")
 
 
-        try:
-            settings = content["settings"]
-
-            for scenario_manager_name, scenario_manager_data in settings.items():
-                
-                for scenario_name, scenario_settings in scenario_manager_data.items():
-                    self._bptk.reset_scenario_cache(scenario_manager=scenario_manager_name,scenario=scenario_name)
+        # The constants, points and runspecs of System Dynamics scenarios hold for this
+        # request only: they travel with the run, and the scenarios stay as they are for
+        # every other request.
+        settings = content.get("settings") or {}
+        for scenario_manager_name, scenario_manager_data in settings.items():
+            for scenario_name, scenario_settings in scenario_manager_data.items():
+                if "properties" in scenario_settings or "agents" in scenario_settings:
                     scenario = self._bptk.get_scenario(scenario_manager_name,scenario_name)
-                    if "constants" in scenario_settings:
-                        constants = scenario_settings["constants"]
-                        for constant_name, constant_settings in constants.items():
-                            scenario.constants[constant_name]=constant_settings
-                    if "points" in scenario_settings:
-                        points = scenario_settings["points"]
-                        for points_name, points_settings in points.items():
-                            scenario.points[points_name]=points_settings
-                    if "runspecs" in scenario_settings:
-                        runspecs = scenario_settings["runspecs"]
-                        if "starttime" in runspecs:
-                            scenario.starttime = runspecs["starttime"]
-                        if "stoptime" in runspecs:
-                            scenario.stoptime = runspecs["stoptime"]
-                        if "dt" in runspecs:
-                            scenario.dt = runspecs["dt"]
-                    if "properties" in scenario_settings:
-                        scenario.configure_properties(scenario_settings["properties"])
-                    if "agents" in scenario_settings:
-                        scenario.configure_agents(scenario_settings["agents"])
-                        
-                    
-        except KeyError:
-            pass
+                if "properties" in scenario_settings:
+                    scenario.configure_properties(scenario_settings["properties"])
+                if "agents" in scenario_settings:
+                    scenario.configure_agents(scenario_settings["agents"])
 
         try:
             scenario_managers = content["scenario_managers"]
@@ -508,7 +516,8 @@ class BptkServer(Flask):
             agent_states=agent_states,
             agent_properties=agent_properties,
             agent_property_types=agent_property_types,
-            return_format="json"
+            return_format="json",
+            settings=settings
         )
 
         if result is not None:
@@ -1041,6 +1050,11 @@ class BptkServer(Flask):
         """
         resp = self._json_response(json.dumps({"error": str(error)}), 400)
         return resp
+
+    def _scenario_value_error_response(self, error):
+        """Answer 400 when a request sets a constant or a table to a value that is no number.
+        The message names the scenario, the name and the value."""
+        return self._json_response(json.dumps({"error": str(error)}), 400)
 
     @token_required
     def _run_step_resource(self, instance_uuid):

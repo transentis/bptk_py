@@ -18,7 +18,6 @@ from ..logger import log
 from .scenario_manager import ScenarioManager
 from .scenario import SimulationScenario
 from ..modeling.model import Model
-from ..sddsl.operators import ArrayedEquation
 from BPTK_Py.sdcompiler import compile_xmile as compile
 
 class ScenarioManagerSd(ScenarioManager):
@@ -118,73 +117,12 @@ class ScenarioManagerSd(ScenarioManager):
                     "definition - the one registered last wins".format(self.name, name)
                 )
 
-            self.scenarios[name] = SimulationScenario(dictionary=scenario, name=name, model=self.get_cloned_model(self.model),
+            self.scenarios[name] = SimulationScenario(dictionary=scenario, name=name, model=self.model,
                                scenario_manager_name=self.name)
 
         # Once for all of them: for a model read from a file this imports the module again
         if scenario_dictionary:
             self.instantiate_model()
-
-    # The element kinds a clone copies, as (the model's dict, the method creating one).
-    # Stocks last: that is the order the serializer has always seen them in.
-    _ELEMENT_KINDS = (("constants", "constant"), ("converters", "converter"), ("flows", "flow"),
-                      ("biflows", "biflow"), ("stocks", "stock"))
-
-    def get_cloned_model(self, model):
-        """A model of its own for one scenario, so that its constants and points reach
-        no other scenario and not the model that was registered.
-
-        An arrayed element keeps its shape: the flags, and its own index of the
-        sub-elements, which are looked up in the clone rather than in the original.
-        """
-        if not model:
-            return None
-
-        new_mod = Model(starttime=model.starttime, stoptime=model.stoptime, dt=model.dt, name=model.name)
-
-        for collection, create in self._ELEMENT_KINDS:
-            for element in getattr(model, collection).values():
-                if getattr(element, "_is_conveyor", False):
-                    create = "conveyor"
-                elif collection == "stocks":
-                    create = "stock"
-                new_element = getattr(new_mod, create)(element.name)
-                new_element._elements = ArrayedEquation(new_element)
-                new_element._elements.equations = list(element._elements.equations)
-                new_element.arrayed = element.arrayed
-                new_element.named_arrayed = element.named_arrayed
-                if hasattr(element, "_shaped_by_setup"):
-                    new_element._shaped_by_setup = element._shaped_by_setup
-                new_element.function_string = element.function_string
-                new_element._equation = element._equation
-                if collection == "stocks":
-                    new_element._Stock__initial_value = element._Stock__initial_value
-                    new_element._non_negative = element._non_negative
-                    # The flows were cloned before the stocks, so the lists name the clone's.
-                    clone_of = lambda flow: getattr(new_mod, flow.type.lower() + "s")[flow.name]
-                    new_element._inflows = [clone_of(flow) for flow in element._inflows]
-                    new_element._outflows = [clone_of(flow) for flow in element._outflows]
-                    new_element._cut = getattr(element, "_cut", None)
-                    if getattr(element, "_is_conveyor", False):
-                        # The plan names flows and compiles terms that look elements up
-                        # by name, so the clone runs it against its own model as it is.
-                        for attribute in ("_transit", "_initial", "_initial_set", "_exponential",
-                                          "_fifo", "_plan_source", "_plan"):
-                            if hasattr(element, attribute):
-                                setattr(new_element, attribute, getattr(element, attribute))
-                        new_element._leaks = [(clone_of(flow), fraction) for flow, fraction in element._leaks]
-                if collection in ("flows", "biflows"):
-                    new_element._constraint = getattr(element, "_constraint", None)
-                    new_element._driven_by = getattr(element, "_driven_by", None)
-                new_element.generate_function()
-                new_mod.memo[element.name] = {}
-
-        for name in model.functions:
-            new_mod.function(name, model.fn[name])
-
-        new_mod.points = dict(model.points)
-
-        return new_mod
 
     def instantiate_model(self):
         """
@@ -264,15 +202,14 @@ class ScenarioManagerSd(ScenarioManager):
                 mod = importlib.reload(mod)
                 model_class = getattr(mod, class_link)
 
-            ## INSTANTIATE THE MODEL OBJECT.
+            ## INSTANTIATE THE MODEL OBJECT - one for the scenarios that have none yet. A run
+            ## reads it and never writes to it, so they share it.
+            model = None
             for scenario in self.scenarios.values():
                 if scenario.model == None:
-                    scenario.model = model_class()
-                    scenario.starttime = scenario.model.starttime
-                    scenario.stoptime = scenario.model.stoptime
-                    scenario.dt = scenario.model.dt
-                    scenario.setup_constants()
-                    scenario.setup_points()
+                    model = model_class() if model is None else model
+                    scenario.model = model
+                    scenario._refuse_stocks_among_constants()
 
 
         except Exception as e:

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>rk4_random</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="RK4" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>2000</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="s_random_seeded">
+				<eqn>0</eqn>
+				<inflow>f_random_seeded</inflow>
+			</stock>
+			<stock name="s_normal_seeded">
+				<eqn>0</eqn>
+				<inflow>f_normal_seeded</inflow>
+			</stock>
+			<stock name="s_random">
+				<eqn>0</eqn>
+				<inflow>f_random</inflow>
+			</stock>
+			<stock name="s_normal">
+				<eqn>0</eqn>
+				<inflow>f_normal</inflow>
+			</stock>
+			<stock name="s_poisson">
+				<eqn>0</eqn>
+				<inflow>f_poisson</inflow>
+			</stock>
+			<stock name="s_loop">
+				<eqn>100</eqn>
+				<outflow>o_loop</outflow>
+			</stock>
+			<flow name="f_random_seeded">
+				<eqn>RANDOM(0, 1, 1)</eqn>
+			</flow>
+			<flow name="f_normal_seeded">
+				<eqn>NORMAL(0, 1, 2)</eqn>
+			</flow>
+			<flow name="f_random">
+				<eqn>RANDOM(0, 1)</eqn>
+			</flow>
+			<flow name="f_normal">
+				<eqn>NORMAL(0, 1)</eqn>
+			</flow>
+			<flow name="f_poisson">
+				<eqn>POISSON(3)</eqn>
+			</flow>
+			<flow name="o_loop">
+				<eqn>s_loop * RANDOM(0.05, 0.15)</eqn>
+			</flow>
+			<aux name="a_random_seeded">
+				<eqn>RANDOM(0, 1, 1)</eqn>
+			</aux>
+			<aux name="a_normal_seeded">
+				<eqn>NORMAL(0, 1, 2)</eqn>
+			</aux>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="s_random_seeded"/>
+				<stock x="350" y="250" name="s_normal_seeded"/>
+				<stock x="350" y="400" name="s_random"/>
+				<stock x="350" y="550" name="s_normal"/>
+				<stock x="350" y="700" name="s_poisson"/>
+				<stock x="350" y="850" name="s_loop"/>
+				<flow label_side="bottom" x="238.75" y="100" name="f_random_seeded">
+					<pts>
+						<pt x="150" y="100"/>
+						<pt x="327.5" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="250" name="f_normal_seeded">
+					<pts>
+						<pt x="150" y="250"/>
+						<pt x="327.5" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="400" name="f_random">
+					<pts>
+						<pt x="150" y="400"/>
+						<pt x="327.5" y="400"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="550" name="f_normal">
+					<pts>
+						<pt x="150" y="550"/>
+						<pt x="327.5" y="550"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="700" name="f_poisson">
+					<pts>
+						<pt x="150" y="700"/>
+						<pt x="327.5" y="700"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="850" name="o_loop">
+					<pts>
+						<pt x="372.5" y="850"/>
+						<pt x="550" y="850"/>
+					</pts>
+				</flow>
+				<aux x="80" y="1060" name="a_random_seeded"/>
+				<aux x="220" y="1060" name="a_normal_seeded"/>
+				<connector uid="1" angle="0">
+					<from>s_loop</from>
+					<to>o_loop</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

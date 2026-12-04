@@ -1,0 +1,7 @@
+﻿time;s first only;s interval 0;s interval 1 5;s volume only;p first only;p interval 0;p interval 1 5;p volume only;a volume only
+1;0;0;0;0;0;0;0;20;20
+2;0;0;0;20;0;0;0;20;20
+3;20;20;20;40;20;20;20;20;20
+4;40;20;20;60;20;0;0;20;20
+5;60;20;40;8,00E+01;20;0;20;20;20
+6;80;20;60;100;20;0;20;20;20

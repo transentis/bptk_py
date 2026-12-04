@@ -179,11 +179,7 @@ def _(mo):
 
     The BPTK API calls the scenario manager to run the scenario.
 
-    The scenario manager checks its internal simulation cache to see whether the scenario has already been run - if so, it passes the dataframe containing the simulation results from the cache to the visualisation component, which creates the relevant plot.
-
-    This caching behaviour is essential – it means you do not need to re-run the scenario to plot the results from another equation or agent, you just need to look up the result in the cache. Without the cache, you would have to run the simulation again for every plot, which could take quite some time depending on the size and complexity of the model.
-
-    If there is no data in the cache, the scenario manager runs the scenario by calling its ``run`` method, and then passes the dataframe to the ``visualisation`` component.
+    The scenario runner computes the scenario from the model's defaults and the scenario's own values, in a run of its own: nothing is written into the model, so every plot shows the scenario as it is at that moment, and two runs never see each other's values. It then passes the dataframe to the ``visualisation`` component, which creates the relevant plot.
 
     ## Summary
 

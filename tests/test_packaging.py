@@ -124,6 +124,18 @@ class TestDependencyGroups:
             f"{pyproject['project']['version']}. Bump both.")
 
 
+class TestSdistExcludesInternalFiles:
+    """`just publish` builds the sdist from this *internal* checkout, so the maturin
+    exclude is what keeps internal files off Test PyPI. `publish.yml` builds from the
+    public repository, where these files do not exist - this guards the laptop path."""
+
+    def test_the_sync_script_is_excluded(self, pyproject):
+        exclude = pyproject["tool"]["maturin"]["exclude"]
+        assert "scripts/sync-to-public.sh" in exclude, (
+            "scripts/sync-to-public.sh is internal and must not land in the sdist; "
+            "add it to [tool.maturin] exclude")
+
+
 class TestChangelog:
     """The release gate.
 

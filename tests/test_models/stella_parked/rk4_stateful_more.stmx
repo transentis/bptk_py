@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>rk4_stateful_more</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="RK4" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>10</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="s_runcum">
+				<eqn>100</eqn>
+				<outflow>o_runcum</outflow>
+			</stock>
+			<stock name="s_runmax">
+				<eqn>100</eqn>
+				<outflow>o_runmax</outflow>
+			</stock>
+			<stock name="s_runmin">
+				<eqn>100</eqn>
+				<outflow>o_runmin</outflow>
+			</stock>
+			<stock name="s_runmean">
+				<eqn>100</eqn>
+				<outflow>o_runmean</outflow>
+			</stock>
+			<stock name="s_runcumtarget">
+				<eqn>100</eqn>
+				<outflow>o_runcumtarget</outflow>
+			</stock>
+			<stock name="s_npv">
+				<eqn>100</eqn>
+				<outflow>o_npv</outflow>
+			</stock>
+			<stock name="s_derivn">
+				<eqn>100</eqn>
+				<outflow>o_derivn</outflow>
+			</stock>
+			<stock name="s_normalpink">
+				<eqn>100</eqn>
+				<outflow>o_normalpink</outflow>
+			</stock>
+			<stock name="s_lookuprandom">
+				<eqn>100</eqn>
+				<outflow>o_lookuprandom</outflow>
+			</stock>
+			<stock name="s_pulse_amount">
+				<eqn>100</eqn>
+				<outflow>o_pulse_amount</outflow>
+			</stock>
+			<stock name="s_step_height">
+				<eqn>100</eqn>
+				<outflow>o_step_height</outflow>
+			</stock>
+			<stock name="s_ramp_slope">
+				<eqn>100</eqn>
+				<outflow>o_ramp_slope</outflow>
+			</stock>
+			<stock name="s_delay_time">
+				<eqn>100</eqn>
+				<outflow>o_delay_time</outflow>
+			</stock>
+			<stock name="s_delay1_time">
+				<eqn>100</eqn>
+				<outflow>o_delay1_time</outflow>
+			</stock>
+			<stock name="s_smth1_time">
+				<eqn>100</eqn>
+				<outflow>o_smth1_time</outflow>
+			</stock>
+			<stock name="s_smth1_stock_time">
+				<eqn>100</eqn>
+				<outflow>o_smth1_stock_time</outflow>
+			</stock>
+			<flow name="o_runcum">
+				<eqn>RUNCUM(s_runcum) * 0.01</eqn>
+			</flow>
+			<flow name="o_runmax">
+				<eqn>RUNMAX(s_runmax) * 0.2</eqn>
+			</flow>
+			<flow name="o_runmin">
+				<eqn>RUNMIN(s_runmin) * 0.2</eqn>
+			</flow>
+			<flow name="o_runmean">
+				<eqn>RUNMEAN(s_runmean) * 0.2</eqn>
+			</flow>
+			<flow name="o_runcumtarget">
+				<eqn>RUNCUMTARGET(s_runcumtarget * 0.1, 50) * 2</eqn>
+			</flow>
+			<flow name="o_npv">
+				<eqn>NPV(s_npv, 0.1) * 0.02</eqn>
+			</flow>
+			<flow name="o_derivn">
+				<eqn>s_derivn * 0.2 + DERIVN(s_derivn, 1)</eqn>
+			</flow>
+			<flow name="o_normalpink">
+				<eqn>s_normalpink * NORMALPINK(0.2, 0.05, 2, 7)</eqn>
+			</flow>
+			<flow name="o_lookuprandom">
+				<eqn>s_lookuprandom * LOOKUPRANDOM(gf_rates)</eqn>
+			</flow>
+			<flow name="o_pulse_amount">
+				<eqn>PULSE(s_pulse_amount * 0.5, 2, 2)</eqn>
+			</flow>
+			<flow name="o_step_height">
+				<eqn>STEP(s_step_height * 0.1, 2.25)</eqn>
+			</flow>
+			<flow name="o_ramp_slope">
+				<eqn>RAMP(s_ramp_slope * 0.01, 1)</eqn>
+			</flow>
+			<flow name="o_delay_time">
+				<eqn>DELAY(s_delay_time, s_delay_time * 0.02) * 0.2</eqn>
+			</flow>
+			<flow name="o_delay1_time">
+				<eqn>DELAY1(s_delay1_time, 1 + TIME * 0.2) * 0.2</eqn>
+			</flow>
+			<flow name="o_smth1_time">
+				<eqn>SMTH1(s_smth1_time, 1 + TIME * 0.2) * 0.2</eqn>
+			</flow>
+			<flow name="o_smth1_stock_time">
+				<eqn>SMTH1(s_smth1_stock_time, s_smth1_stock_time * 0.02) * 0.2</eqn>
+			</flow>
+			<aux name="gf_rates">
+				<eqn>TIME</eqn>
+				<gf>
+					<xscale min="0.1" max="0.3"/>
+					<yscale min="0" max="1"/>
+					<ypts>1,1,1</ypts>
+				</gf>
+			</aux>
+			<aux name="a_runcum">
+				<eqn>RUNCUM(s_runcum)</eqn>
+			</aux>
+			<aux name="a_runmax">
+				<eqn>RUNMAX(s_runmax)</eqn>
+			</aux>
+			<aux name="a_npv">
+				<eqn>NPV(s_npv, 0.1)</eqn>
+			</aux>
+			<aux name="a_derivn">
+				<eqn>DERIVN(s_derivn, 1)</eqn>
+			</aux>
+			<aux name="a_normalpink">
+				<eqn>NORMALPINK(0.2, 0.05, 2, 7)</eqn>
+			</aux>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="s_runcum"/>
+				<stock x="350" y="250" name="s_runmax"/>
+				<stock x="350" y="400" name="s_runmin"/>
+				<stock x="350" y="550" name="s_runmean"/>
+				<stock x="350" y="700" name="s_runcumtarget"/>
+				<stock x="350" y="850" name="s_npv"/>
+				<stock x="350" y="1000" name="s_derivn"/>
+				<stock x="350" y="1150" name="s_normalpink"/>
+				<stock x="350" y="1300" name="s_lookuprandom"/>
+				<stock x="350" y="1450" name="s_pulse_amount"/>
+				<stock x="350" y="1600" name="s_step_height"/>
+				<stock x="350" y="1750" name="s_ramp_slope"/>
+				<stock x="350" y="1900" name="s_delay_time"/>
+				<stock x="350" y="2050" name="s_delay1_time"/>
+				<stock x="350" y="2200" name="s_smth1_time"/>
+				<stock x="350" y="2350" name="s_smth1_stock_time"/>
+				<flow label_side="bottom" x="461.25" y="100" name="o_runcum">
+					<pts>
+						<pt x="372.5" y="100"/>
+						<pt x="550" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="250" name="o_runmax">
+					<pts>
+						<pt x="372.5" y="250"/>
+						<pt x="550" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="400" name="o_runmin">
+					<pts>
+						<pt x="372.5" y="400"/>
+						<pt x="550" y="400"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="550" name="o_runmean">
+					<pts>
+						<pt x="372.5" y="550"/>
+						<pt x="550" y="550"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="700" name="o_runcumtarget">
+					<pts>
+						<pt x="372.5" y="700"/>
+						<pt x="550" y="700"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="850" name="o_npv">
+					<pts>
+						<pt x="372.5" y="850"/>
+						<pt x="550" y="850"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1000" name="o_derivn">
+					<pts>
+						<pt x="372.5" y="1000"/>
+						<pt x="550" y="1000"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1150" name="o_normalpink">
+					<pts>
+						<pt x="372.5" y="1150"/>
+						<pt x="550" y="1150"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1300" name="o_lookuprandom">
+					<pts>
+						<pt x="372.5" y="1300"/>
+						<pt x="550" y="1300"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1450" name="o_pulse_amount">
+					<pts>
+						<pt x="372.5" y="1450"/>
+						<pt x="550" y="1450"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1600" name="o_step_height">
+					<pts>
+						<pt x="372.5" y="1600"/>
+						<pt x="550" y="1600"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1750" name="o_ramp_slope">
+					<pts>
+						<pt x="372.5" y="1750"/>
+						<pt x="550" y="1750"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="1900" name="o_delay_time">
+					<pts>
+						<pt x="372.5" y="1900"/>
+						<pt x="550" y="1900"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="2050" name="o_delay1_time">
+					<pts>
+						<pt x="372.5" y="2050"/>
+						<pt x="550" y="2050"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="2200" name="o_smth1_time">
+					<pts>
+						<pt x="372.5" y="2200"/>
+						<pt x="550" y="2200"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="2350" name="o_smth1_stock_time">
+					<pts>
+						<pt x="372.5" y="2350"/>
+						<pt x="550" y="2350"/>
+					</pts>
+				</flow>
+				<aux x="80" y="2560" name="gf_rates"/>
+				<aux x="220" y="2560" name="a_runcum"/>
+				<aux x="360" y="2560" name="a_runmax"/>
+				<aux x="500" y="2560" name="a_npv"/>
+				<aux x="640" y="2560" name="a_derivn"/>
+				<aux x="780" y="2560" name="a_normalpink"/>
+				<connector uid="1" angle="0">
+					<from>s_runcum</from>
+					<to>o_runcum</to>
+				</connector>
+				<connector uid="2" angle="0">
+					<from>s_runmax</from>
+					<to>o_runmax</to>
+				</connector>
+				<connector uid="3" angle="0">
+					<from>s_runmin</from>
+					<to>o_runmin</to>
+				</connector>
+				<connector uid="4" angle="0">
+					<from>s_runmean</from>
+					<to>o_runmean</to>
+				</connector>
+				<connector uid="5" angle="0">
+					<from>s_runcumtarget</from>
+					<to>o_runcumtarget</to>
+				</connector>
+				<connector uid="6" angle="0">
+					<from>s_npv</from>
+					<to>o_npv</to>
+				</connector>
+				<connector uid="7" angle="0">
+					<from>s_derivn</from>
+					<to>o_derivn</to>
+				</connector>
+				<connector uid="8" angle="0">
+					<from>s_normalpink</from>
+					<to>o_normalpink</to>
+				</connector>
+				<connector uid="9" angle="0">
+					<from>s_lookuprandom</from>
+					<to>o_lookuprandom</to>
+				</connector>
+				<connector uid="10" angle="0">
+					<from>gf_rates</from>
+					<to>o_lookuprandom</to>
+				</connector>
+				<connector uid="11" angle="0">
+					<from>s_pulse_amount</from>
+					<to>o_pulse_amount</to>
+				</connector>
+				<connector uid="12" angle="0">
+					<from>s_step_height</from>
+					<to>o_step_height</to>
+				</connector>
+				<connector uid="13" angle="0">
+					<from>s_ramp_slope</from>
+					<to>o_ramp_slope</to>
+				</connector>
+				<connector uid="14" angle="0">
+					<from>s_delay_time</from>
+					<to>o_delay_time</to>
+				</connector>
+				<connector uid="15" angle="0">
+					<from>s_delay1_time</from>
+					<to>o_delay1_time</to>
+				</connector>
+				<connector uid="16" angle="0">
+					<from>s_smth1_time</from>
+					<to>o_smth1_time</to>
+				</connector>
+				<connector uid="17" angle="0">
+					<from>s_smth1_stock_time</from>
+					<to>o_smth1_stock_time</to>
+				</connector>
+				<connector uid="18" angle="0">
+					<from>s_runcum</from>
+					<to>a_runcum</to>
+				</connector>
+				<connector uid="19" angle="0">
+					<from>s_runmax</from>
+					<to>a_runmax</to>
+				</connector>
+				<connector uid="20" angle="0">
+					<from>s_npv</from>
+					<to>a_npv</to>
+				</connector>
+				<connector uid="21" angle="0">
+					<from>s_derivn</from>
+					<to>a_derivn</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

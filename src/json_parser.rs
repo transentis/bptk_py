@@ -301,6 +301,17 @@ pub fn parse_json(json: &str) -> Result<SdModel, ParseError> {
     let eval_order = topological_sort(&entities, jm.specs.dt, false)?;
     let init_order = topological_sort(&entities, jm.specs.dt, true)?;
 
+    let mut feeds_stock = vec![false; entities.len()];
+    for entity in &entities {
+        if let EntityKind::Stock { .. } = entity.kind {
+            let mut refs = Vec::new();
+            collect_refs_inner(&entity.equation, &mut refs, false, jm.specs.dt);
+            for idx in refs {
+                feeds_stock[idx] = true;
+            }
+        }
+    }
+
     Ok(SdModel {
         name: jm.name.unwrap_or_default(),
         starttime: jm.specs.starttime,
@@ -311,6 +322,7 @@ pub fn parse_json(json: &str) -> Result<SdModel, ParseError> {
         graphical_functions,
         eval_order,
         init_order,
+        feeds_stock,
         #[cfg(feature = "python")]
         // `Py` is not `Clone`, so the empty slots are built rather than repeated.
         callbacks: callbacks.names.iter().map(|_| None).collect(),

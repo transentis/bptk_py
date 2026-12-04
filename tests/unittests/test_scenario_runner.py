@@ -13,7 +13,7 @@ class TestScenarioRunner(unittest.TestCase):
 
         scenarioRunner = ScenarioRunner(scenario_manager_factory="testScenarioManagerFactory")
 
-        self.assertTrue(scenarioRunner.run_scenario(scenarios="testScenario", equations="testEquation", agents="testAgents").equals(pd.DataFrame()))
+        self.assertTrue(scenarioRunner.run_scenarios(scenarios="testScenario", equations="testEquation", agents="testAgents").equals(pd.DataFrame()))
 
         #Remove the redirection of the console output
         sys.stdout = old_stdout

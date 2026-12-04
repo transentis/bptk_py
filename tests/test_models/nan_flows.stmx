@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>nan_flows</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="Euler" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>6</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="s_nan_literal">
+				<eqn>10</eqn>
+				<inflow>f_nan_literal</inflow>
+			</stock>
+			<stock name="s_runcumtarget">
+				<eqn>10</eqn>
+				<inflow>f_runcumtarget</inflow>
+			</stock>
+			<stock name="s_nan_out">
+				<eqn>10</eqn>
+				<outflow>o_nan_out</outflow>
+			</stock>
+			<stock name="s_nan_uniflow">
+				<eqn>10</eqn>
+				<inflow>f_nan_uniflow</inflow>
+			</stock>
+			<flow name="f_nan_literal">
+				<eqn>IF TIME &lt; 3 THEN NAN ELSE 1</eqn>
+			</flow>
+			<flow name="f_runcumtarget">
+				<eqn>RUNCUMTARGET(1, 5)</eqn>
+			</flow>
+			<flow name="o_nan_out">
+				<eqn>IF TIME &lt; 2 THEN 1 ELSE NAN</eqn>
+			</flow>
+			<flow name="f_nan_uniflow">
+				<eqn>IF TIME &lt; 3 THEN NAN ELSE 1</eqn>
+				<non_negative/>
+			</flow>
+			<aux name="a_nan">
+				<eqn>IF TIME &lt; 3 THEN NAN ELSE 1</eqn>
+			</aux>
+			<aux name="a_reads_s">
+				<eqn>s_nan_literal * 2</eqn>
+			</aux>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="s_nan_literal"/>
+				<stock x="350" y="250" name="s_runcumtarget"/>
+				<stock x="350" y="400" name="s_nan_out"/>
+				<stock x="350" y="550" name="s_nan_uniflow"/>
+				<flow label_side="bottom" x="238.75" y="100" name="f_nan_literal">
+					<pts>
+						<pt x="150" y="100"/>
+						<pt x="327.5" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="250" name="f_runcumtarget">
+					<pts>
+						<pt x="150" y="250"/>
+						<pt x="327.5" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="461.25" y="400" name="o_nan_out">
+					<pts>
+						<pt x="372.5" y="400"/>
+						<pt x="550" y="400"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="550" name="f_nan_uniflow">
+					<pts>
+						<pt x="150" y="550"/>
+						<pt x="327.5" y="550"/>
+					</pts>
+				</flow>
+				<aux x="80" y="760" name="a_nan"/>
+				<aux x="220" y="760" name="a_reads_s"/>
+				<connector uid="1" angle="0">
+					<from>s_nan_literal</from>
+					<to>a_reads_s</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

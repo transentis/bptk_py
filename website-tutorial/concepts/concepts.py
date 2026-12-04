@@ -35,6 +35,7 @@ def _(mo):
     - [Accessing Raw Simulation Results](./accessing_raw_simulation_results/accessing_raw_simulation_results.md)
     - [Advanced Plotting Features](./advanced_plotting_features/advanced_plotting_features.md)
     - [Configuration of a BPTK Instance](./configuration/configuration.md)
+    - [Running a BPTK Server](./running_a_bptk_server/running_a_bptk_server.md)
     - [Execution Backends](./execution_backends/execution_backends.md)
     """)
     return

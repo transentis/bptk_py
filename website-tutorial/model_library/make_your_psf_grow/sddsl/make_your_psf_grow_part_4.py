@@ -451,34 +451,27 @@ def _(mo):
 
 @app.cell
 def _(bptk):
-    bptk.register_scenarios(scenario_manager="psf",scenarios={
-    "baseLong":{
-    },
-                 "steadyGrowth2Pct":{
-                     "constants":{
-                     "staff.steadyGrowthRate%":2,
-                     "kpi.steadyGrowthPolicyOn":1
-                     }
-                 },
-                 "steadyGrowth2PctMinBusDev":{
-                     "constants":{
-                     "staff.steadyGrowthRate%":2,
-                     "kpi.steadyGrowthPolicyOn":1,
-                         "kpi.minimumBusDevAllocationOn":1
-                     }
-             
-                 }
-
+    # these scenarios run over 48 months
+    bptk.register_scenarios(scenario_manager="psf", scenarios={
+        "baseLong": {
+            "runspecs": {"stoptime": 48}
+        },
+        "steadyGrowth2Pct": {
+            "runspecs": {"stoptime": 48},
+            "constants": {
+                "staff.steadyGrowthRate%": 2,
+                "kpi.steadyGrowthPolicyOn": 1
+            }
+        },
+        "steadyGrowth2PctMinBusDev": {
+            "runspecs": {"stoptime": 48},
+            "constants": {
+                "staff.steadyGrowthRate%": 2,
+                "kpi.steadyGrowthPolicyOn": 1,
+                "kpi.minimumBusDevAllocationOn": 1
+            }
+        }
     })
-    return
-
-
-@app.cell
-def _(bptk):
-    # simulate the following scenarios over 48 months
-    bptk.get_scenario(scenario_manager="psf",scenario="baseLong").model.stoptime=48
-    bptk.get_scenario(scenario_manager="psf",scenario="steadyGrowth2Pct").model.stoptime=48
-    bptk.get_scenario(scenario_manager="psf",scenario="steadyGrowth2PctMinBusDev").model.stoptime=48
     bptk.plot_scenarios(
         scenario_managers=["psf"],
         scenarios=['baseLong','steadyGrowth2Pct'], 

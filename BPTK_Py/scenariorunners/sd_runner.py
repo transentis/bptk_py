@@ -15,13 +15,10 @@ import pandas as pd
 
 from ..logger import log
 from ..exceptions import rust_backend_error
-from ..modeling.model import _leaf_list, load_rust_model, rust_frame
+from ..modeling.model import _leaf_list, load_rust_model, rust_frame, set_rust_points
+from ..scenariomanager.run_context import build_run_context, scenario_snapshot, session_context
 from .scenario_runner import ScenarioRunner
 from ..sdsimulation import SdSimulation
-
-
-def _runspecs(sc):
-    return sc.starttime, sc.stoptime, sc.dt
 
 
 def _arrayed_leaves(model, equation):
@@ -175,7 +172,7 @@ class SdRunner(ScenarioRunner):
 
 
     def run_scenario_step(self, step, settings, scenario_manager, scenarios, equations, backend="python", seed=None,
-                          settings_history=None):
+                          session=None, held_draws=None):
         """
         Run a step of the given scenarios and return data for the given equations and agents.
 
@@ -189,11 +186,13 @@ class SdRunner(ScenarioRunner):
             what lets a Rust-backed session be replayed identically after the process
             restarts (see `bptk._restore_rust_session`). `None` lets the engine seed
             from entropy (non-reproducible). Ignored by the Python backend.
-        :param settings_history: Optional[dict] — the per-step overrides of the steps
-            already played, keyed by step. Only read when the Python backend has to
-            create a simulation that missed those steps: a session restored into a
-            fresh process, or one the Rust engine handed over mid-run. Ignored by the
-            Rust engine, which rebuilds its own state from the same log.
+        :param session: Optional[dict] — the session state of `bptk.begin_session`: the
+            snapshot of each scenario, the settings of the steps played so far, and the
+            Python engine's memo. Every step is computed from it, so a session restored
+            into a fresh process computes as the one that stayed in memory. Without it the
+            runner keeps a session of its own per scenario, begun at the first step.
+        :param held_draws: Optional[dict] — the unseeded draws a Python session holds for
+            their sample, by scenario. They are not part of the session state.
         """
 
         log("[INFO] Attempting to load scenarios from scenarios folder.")
@@ -205,12 +204,18 @@ class SdRunner(ScenarioRunner):
         if len(scenario_objects) == 0 :
             log("[ERROR] No scenarios found for scenario manager \"{}\" and scenarios \"{}\"".format(scenario_manager,",".join(scenarios)))
 
+        held_draws = {} if held_draws is None else held_draws
         for scenario, sc in scenario_objects.items():
             requests = _cell_requests(sc.model, equations)
             run = _with_cells(equations, requests)
+            own = self._session_of(session, scenario_manager, scenario, sc)
+            context = session_context(own["snapshot"], own["settings_log"], scenario_manager, scenario, step,
+                                      settings, memo=own["memo"], held_draws=held_draws.setdefault(scenario, {}),
+                                      model=sc.model)
             if backend == "rust":
                 try:
-                    self._run_scenario_step_rust(sc, step, settings, scenario_manager, scenario, run, seed=seed)
+                    self._run_scenario_step_rust(sc, step, settings, scenario_manager, scenario, run,
+                                                 context, seed=seed)
                 except (ValueError, ImportError, AttributeError) as error:
                     # A session cannot change engines halfway. The Python backend has no
                     # record of the rounds the Rust engine already played - its memo lives
@@ -221,67 +226,46 @@ class SdRunner(ScenarioRunner):
                     # here instead.
                     raise rust_backend_error(error) from error
             else:
-                self._run_scenario_step_python(sc, step, settings, scenario_manager, scenario, run, settings_history)
+                self._run_scenario_step_python(sc, step, run, context)
+            if session is None:
+                own["settings_log"][step] = settings
             sc.result = _with_sums(sc.result, requests)
 
         return {name:scenario.result.to_dict() for name,scenario in scenario_objects.items()}
 
-    def _run_scenario_step_python(self, sc, step, settings, scenario_manager, scenario, equations,
-                                  settings_history=None):
-        """Single-step Python execution via SdSimulation. Lazily creates sc.sd_simulation
-        on first call; reuses it for subsequent steps so the model memo persists.
+    def _session_of(self, session, scenario_manager, scenario, sc):
+        """What a step of `scenario` is computed from: its snapshot, the settings of the
+        steps played so far and its memo - from `session`, or the runner's own."""
+        if session is None:
+            sessions = self.__dict__.setdefault("_own_sessions", {})
+            key = (scenario_manager, scenario)
+            if key not in sessions:
+                sessions[key] = {"snapshot": scenario_snapshot(sc), "settings_log": {}, "memo": {}}
+            return sessions[key]
+        snapshots = session.setdefault("scenario_snapshots", {}).setdefault(scenario_manager, {})
+        if scenario not in snapshots:
+            # A session begun by a release that kept no snapshot: the scenario as it is
+            # now, with the session's settings on top
+            snapshots[scenario] = scenario_snapshot(
+                sc, session.get("settings", {}).get(scenario_manager, {}).get(scenario))
+        caches = session["scenario_cache"].setdefault(scenario_manager, {})
+        return {"snapshot": snapshots[scenario], "settings_log": session.get("settings_log"),
+                "memo": caches.setdefault(scenario, {})}
 
-        ``settings_history`` holds the per-step overrides of the steps already played,
-        keyed by step. A simulation created now has none of that history: the session
-        was restored into a fresh process, or the Rust engine played those steps and
-        handed over mid-run. Replaying the overrides into the constants gives a delay
-        looking back the value that was in effect at the step it asks about.
-        """
-        if sc.sd_simulation is None:
-            # need to set up the sd simulation
-            # TODO: the following should really be part of SdSimulation
-            sc.sd_simulation = SdSimulation(model=sc.model, name=sc.name)
-            # first apply the scenario settings
-            for name, value in sc.constants.items():
-                sc.sd_simulation.change_equation(name=name, value=value)
-            for name, points in sc.points.items():
-                sc.sd_simulation.change_points(name=name, value=points)
-            sc.sd_simulation.change_runspecs(starttime=sc.starttime, stoptime=sc.stoptime, dt=sc.dt)
+    def _run_scenario_step_python(self, sc, step, equations, context):
+        """A single step on the Python engine, computed in the session's `context`: what
+        the steps before computed is in its memo, and the model is read, never written to."""
+        with sc.model.running(context):
+            sc.result = SdSimulation(model=sc.model, name=sc.name).start(
+                output=["frame"], start=step, until=step, equations=equations)
 
-            # then the overrides of the steps already played, oldest first. The keys
-            # survive a JSON round trip as strings, so they are read back as numbers.
-            for past_step, past_settings in sorted(
-                    ((float(k), v) for k, v in (settings_history or {}).items())):
-                if not past_settings or float(past_step) >= float(step):
-                    continue
-                past_constants = past_settings.get(scenario_manager, {}).get(scenario, {}).get("constants", {})
-                for name, value in past_constants.items():
-                    sc.sd_simulation.change_equation(name=name, value=value, valid_from=past_step)
-
-        # now the settings relevant for this step
-        if settings:
-            if scenario_manager in settings:
-                if scenario in settings[scenario_manager]:
-                    if "constants" in settings[scenario_manager][scenario]:
-                        constants = settings[scenario_manager][scenario]["constants"]
-                        for name, value in constants.items():
-                            # The step this value was set at travels with it: a delay
-                            # reaching back asks the constant for a past time, and
-                            # without the step it would answer with the latest value
-                            sc.sd_simulation.change_equation(name=name, value=value, valid_from=step)
-                    if "points" in settings[scenario_manager][scenario]:
-                        points = settings[scenario_manager][scenario]["points"]
-                        for name, points in points.items():
-                            sc.sd_simulation.change_points(name=name, value=points)
-
-        sc.result = sc.sd_simulation.start(output=["frame"], start=step, until=step, equations=equations)
-
-    def _run_scenario_step_rust(self, sc, step, settings, scenario_manager, scenario, equations, seed=None):
+    def _run_scenario_step_rust(self, sc, step, settings, scenario_manager, scenario, equations, context, seed=None):
         """Single-step Rust execution.
 
-        On first call: serialises the model to JSON, loads it into a RustSdEngine,
-        applies the scenario-level constants / runspecs, and calls `init(equations, seed)`
-        — which evaluates step 0 (t == starttime). The init values are cached on
+        On first call: serialises the model to JSON, loads it into a RustSdEngine with
+        the session's `context` - its constants and tables, including those of this
+        first step, and its runspecs - and calls `init(equations, seed)`, which
+        evaluates step 0 (t == starttime). The init values are cached on
         `sc._rust_initial` and returned by the first invocation of this method.
         Passing a fixed `seed` makes a stochastic model's trajectory reproducible so
         the session can be replayed identically on resume.
@@ -295,32 +279,24 @@ class SdRunner(ScenarioRunner):
         """
         first_call = sc.rust_model is None
 
-        if first_call:
-            sc.rust_model = load_rust_model(sc.model, sc.constants, _runspecs(sc), sc.name)
-
-        # Apply per-step settings overrides. On the first call this must happen *before*
-        # init(), because init() evaluates step 0 (t == starttime) and its values are what
-        # the first run_step() returns. The Python path applies the settings and only then
-        # computes the step, so overriding a constant in the very first run_step() would
-        # otherwise be silently ignored by the Rust backend.
         step_settings = {}
         if settings and scenario_manager in settings and scenario in settings[scenario_manager]:
             step_settings = settings[scenario_manager][scenario]
-            if first_call:
-                for name, value in step_settings.get("constants", {}).items():
-                    sc.rust_model.set_constant(name, float(value))
-            for name, pts in step_settings.get("points", {}).items():
-                # Rust set_points expects list[tuple[float, float]]; settings may carry
-                # list[list[float, float]] (JSON-style).
-                sc.rust_model.set_points(name, [(float(x), float(y)) for x, y in pts])
 
         if first_call:
+            # The first step's settings are in the context, *before* init(): init()
+            # evaluates step 0 (t == starttime), and its values are what the first
+            # run_step() returns.
+            sc.rust_model = load_rust_model(sc.model, context.folded())
             sc._rust_initial = sc.rust_model.init(equations, seed)
-            sc._rust_initial_returned = False
+            # A session that starts later than its scenario advances to its start first
+            sc._rust_initial_returned = float(step) > float(context.starttime)
+        else:
+            set_rust_points(sc.rust_model, step_settings.get("points", {}))
 
         if not sc._rust_initial_returned:
             values = sc._rust_initial
-            t = float(sc.starttime)
+            t = float(context.starttime)
             sc._rust_initial_returned = True
         else:
             # Advance the Rust cursor until it reaches the caller's step time.
@@ -330,32 +306,33 @@ class SdRunner(ScenarioRunner):
             # where SdSimulation.start(start=step, until=step) lazily computes
             # intermediate memo entries through the model's recursive evaluator.
             target = float(step)
-            model_dt = float(sc.dt)
+            model_dt = float(context.dt)
             current = sc.rust_model.current_time()
             n = max(1, round((target - current) / model_dt))
             values = {}
             for _ in range(n - 1):
                 values = sc.rust_model.step()
             # A constant set at this step holds from this step's time on, as on the Python
-            # engine (`valid_from`): the model's steps in between still see the old value.
-            # A table, which the Python engine reads when it computes, holds for them too.
+            # engine: the model's steps in between still see the old value. A table, which
+            # the Python engine reads when it computes, holds for them too.
             for name, value in step_settings.get("constants", {}).items():
                 sc.rust_model.set_constant(name, float(value))
             values = sc.rust_model.step()
-            t = sc.rust_model.current_time()
+            # The session's time, which is on the grid; the engine's adds up dt
+            t = target
 
         sc.result = pd.DataFrame({eq: {float(t): val} for eq, val in values.items()})
         sc.result.index.name = "t"
 
-    def restore_scenario_state_rust(self, sc, scenario_manager, scenario, equations, blob, folded, seed=None):
+    def restore_scenario_state_rust(self, sc, equations, blob, context, seed=None):
         """Rebuild a scenario's Rust engine from an exported memo grid — the fast
         alternative to replaying every step (see `bptk._restore_rust_session`).
 
-        Loads the model, re-applies runspecs, the scenario-level baseline constants
-        and the *folded* per-step overrides (`folded` = {"constants": {..}, "points":
-        {..}} with last-value-wins), then imports the grid instead of stepping. After
-        this the scenario is positioned mid-session: `_rust_initial_returned` is True,
-        so the next `run_scenario_step` advances the cursor with `step()`.
+        Loads the model with the session's `context` - its runspecs, and its constants
+        and tables as the steps played so far left them - then imports the grid instead
+        of stepping. After this the scenario is positioned mid-session:
+        `_rust_initial_returned` is True, so the next `run_scenario_step` advances the
+        cursor with `step()`.
 
         `blob` is the `(current_step, {entity_name: [values]})` pair produced by
         `RustSdModel.export_state()`; JSON round-trips it as a 2-element list.
@@ -364,16 +341,7 @@ class SdRunner(ScenarioRunner):
         """
         current_step, memo = blob[0], blob[1]
 
-        # Runspecs must be set before the grid is installed.
-        sc.rust_model = load_rust_model(sc.model, sc.constants, _runspecs(sc), sc.name)
-
-        # Folded per-step overrides: reconstruct the model's mutable constant/points
-        # state so future steps evaluate with the correct equations (no re-simulation).
-        if folded:
-            for name, value in folded.get("constants", {}).items():
-                sc.rust_model.set_constant(name, float(value))
-            for name, pts in folded.get("points", {}).items():
-                sc.rust_model.set_points(name, [(float(x), float(y)) for x, y in pts])
+        sc.rust_model = load_rust_model(sc.model, context.folded())
 
         sc.rust_model.import_state(
             int(current_step),
@@ -386,21 +354,24 @@ class SdRunner(ScenarioRunner):
         sc._rust_initial_returned = True
 
     #TODO this really should just take on scenario manager - it doesn't make sense to call it on multiple scenario managers. It should be called run_scenarios
-    def run_scenario(self, sd_results_dict, return_format, scenarios, equations, scenario_managers=None, backend="python"):
+    def run_scenarios(self, sd_results_dict, return_format, scenarios, equations, scenario_manager=None, backend="python",
+                      settings=None):
         """
-        Runs all relevant scenarios for a given scenario manager.
+        Runs the given scenarios of one scenario manager.
 
         :param sd_results_dict: a dictionary that contains the latest updated values of the simulation results in a dictionary format
         :param return_format: the data type of the return.(can either be dataframe, dictionary or json).
         :param scenarios: names of scenarios to plot
         :param equations:  names of equations to plot
-        :param scenario_managers: names of scenario managers to plot
+        :param scenario_manager: name of the scenario manager
         :param backend: "python" (default) or "rust" — execution backend
+        :param settings: constants, points and runspecs for this run only, by scenario
        """
-        scenario_managers = [] if scenario_managers is None else scenario_managers
+        scenario_managers = [] if scenario_manager is None else [scenario_manager]
 
         # Obtain simulation results
-        scenario_objects = self._run_scenarios(scenarios=scenarios, equations=equations, output=["frame"], scenario_managers=scenario_managers, backend=backend)
+        scenario_objects = self._run_scenarios(scenarios=scenarios, equations=equations, output=["frame"],
+                                               scenario_managers=scenario_managers, backend=backend, settings=settings)
 
         if len(scenario_objects.keys()) == 0:
             log("[ERROR] No scenario found for scenario_managers={} and scenario_names={}. Cancelling".format(
@@ -411,7 +382,8 @@ class SdRunner(ScenarioRunner):
         return self.__generate_df(sd_results_dict, return_format, scenario_objects, dict_equations,
                                 )
 
-    def _run_scenarios(self, scenarios, equations=None, output=("frame",), scenario_managers=None, backend="python"):
+    def _run_scenarios(self, scenarios, equations=None, output=("frame",), scenario_managers=None, backend="python",
+                       settings=None):
         """
         Method to run the simulations
         :param scenarios: names of scenarios to simulate
@@ -440,31 +412,28 @@ class SdRunner(ScenarioRunner):
 
                 requests = _cell_requests(sc.model, equations)
                 run = _with_cells(equations, requests)
+                context = build_run_context(sc, (settings or {}).get(key))
                 if backend == "rust":
-                    sc.result = _with_sums(self._run_scenario_rust(sc, run), requests)
+                    sc.result = _with_sums(self._run_scenario_rust(sc, run, context), requests)
                 else:
-                    sc.result = _with_sums(self._run_scenario_python(sc, run, output), requests)
+                    sc.result = _with_sums(self._run_scenario_python(sc, run, output, context), requests)
 
         return scenario_objects
 
-    def _run_scenario_python(self, sc, equations, output):
-        """Execute a scenario using the Python engine (SdSimulation)."""
-        simu = SdSimulation(model=sc.model, name=sc.name)
-        for const in sc.constants.keys():
-            simu.change_equation(name=const, value=sc.constants[const])
-        for name, points in sc.points.items():
-            simu.change_points(name=name, value=points)
-        simu.change_runspecs(starttime=sc.starttime, stoptime=sc.stoptime, dt=sc.dt)
-        return simu.start(output=output, equations=equations)
+    def _run_scenario_python(self, sc, equations, output, context):
+        """Execute a scenario using the Python engine (SdSimulation), in a run context of
+        its own: the model is read, never written to, and every run starts afresh."""
+        with sc.model.running(context):
+            return SdSimulation(model=sc.model, name=sc.name).start(output=output, equations=equations)
 
-    def _run_scenario_rust(self, sc, equations):
+    def _run_scenario_rust(self, sc, equations, context):
         """Execute a scenario using the Rust engine.
 
         Raises `RustBackendError` if the engine cannot run it. The scenario is not
         computed on the Python engine instead: the caller asked for this engine, and a
         quiet substitution is indistinguishable from success.
         """
-        rust_model = load_rust_model(sc.model, sc.constants, _runspecs(sc), sc.name)
+        rust_model = load_rust_model(sc.model, context)
         try:
             return rust_frame(rust_model.simulate(equations))
         except ValueError as error:

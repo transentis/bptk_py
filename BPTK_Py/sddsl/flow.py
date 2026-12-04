@@ -55,9 +55,11 @@ class Flow(Element):
             return
         constraint = getattr(self, "_constraint", None)
         if constraint is None:
-            self._function_string = "lambda model, t : max( {},{})".format(0, _source(right_term)) # A flow never gets negative
+            # A flow never gets negative, but NaN stays NaN so that its stock shows it
+            self._function_string = "lambda model, t : model._uniflow('{}', {}, t)".format(
+                self.name, _source(right_term))
             return
         # An outflow of a non-negative stock is cut back by the stock it leaves.
-        wanted = "max(0, {})".format(0 if right_term is None else _source(right_term))
+        wanted = "model._uniflow('{}', {}, t)".format(self.name, 0 if right_term is None else _source(right_term))
         self._function_string = "lambda model, t : model.stocks['{}']._cut_back('{}', {}, t)".format(
             constraint, self.name, wanted)

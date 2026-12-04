@@ -26,12 +26,12 @@ class ScenarioRunner():
         self.scenario_manager_factory = scenario_manager_factory
         self.df = pd.DataFrame()
 
-    def run_scenario(self, scenarios, equations, agents, scenario_managers=None):
+    def run_scenarios(self, scenarios, equations, agents, scenario_manager=None):
         """
-        Run the simulation and return a DataFrame storing the simulation results
+        Run the scenarios of one scenario manager and return a DataFrame storing the simulation results
             :param scenarios:
             :param agents:
-            :param scenario_managers:
+            :param scenario_manager: name of the scenario manager
             :return:
         """
         print("IMPLEMENT THIS METHOD IN A SUBCLASS")

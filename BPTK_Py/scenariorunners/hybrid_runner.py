@@ -82,14 +82,14 @@ class HybridRunner(ScenarioRunner):
 
         return pd.DataFrame(output).fillna(0)
 
-    def run_scenario(self, abm_results_dict, return_format, scenarios, equations=None, agents=None, scenario_managers=None, progress_bar=False, agent_states=None, agent_properties=None, agent_property_types=None, rerun=False):
+    def run_scenarios(self, abm_results_dict, return_format, scenarios, equations=None, agents=None, scenario_manager=None, progress_bar=False, agent_states=None, agent_properties=None, agent_property_types=None, rerun=False):
         """
         Method that generates the required dataframe(s) for the simulations
         :param abm_results_dict: a dictionary that contains the latest updated values of the simulation results in a dictionary format.
         :param return_format: the desired data structure of our simulation (can either be df, dict, or json).
         :param scenarios: scenarios to plot for
         :param agents: Agents to plot for
-        :param scenario_managers: Scenario managers to plot for
+        :param scenario_manager: Name of the scenario manager to plot for
         :param progressBar: Show Progress Bar if True
         :param agent_states: List of agent states to plot for (optional)
         :param agent_properties: List of agent properties to plot for (optional)
@@ -98,7 +98,7 @@ class HybridRunner(ScenarioRunner):
         """
         equations = [] if equations is None else equations
         agents = [] if agents is None else agents
-        scenario_managers = [] if scenario_managers is None else scenario_managers
+        scenario_managers = [] if scenario_manager is None else [scenario_manager]
         agent_states = [] if agent_states is None else agent_states
         agent_properties = [] if agent_properties is None else agent_properties
         agent_property_types = [] if agent_property_types is None else agent_property_types

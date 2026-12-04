@@ -32,6 +32,17 @@ class CyclicDependencyError(ValueError):
     """
     pass
 
+class ScenarioValueError(ValueError):
+    """A run was given a value it cannot compute with: a constant that is no number, or a
+    table that is no list of numeric [x, y] points.
+
+    Raised as the run's values are gathered, before either engine starts, wherever they
+    come from - the scenario, `run_scenarios(settings=...)`, `begin_session`, `run_step`
+    or a request to the server, which answers it with 400. The message names the scenario,
+    the name and the value.
+    """
+    pass
+
 class RustBackendError(Exception):
     """The Rust backend was asked for and cannot run this model.
 

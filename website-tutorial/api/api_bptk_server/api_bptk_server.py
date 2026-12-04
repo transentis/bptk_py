@@ -48,29 +48,12 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The `BptkServer` class provides a REST-API using the Flask framework.
+    The `BptkServer` class provides a REST-API using the Flask framework. It is essentially
+    a wrapper around the `bptk` class that forwards REST API calls to it.
 
-    It is essentially a wrapper around the bptk class that forwards REST API calls to bptk.
-
-    You will typically start the framework by instantiating the `bptk` class within a Jupyter notebook, as follows:
-
-    ```default
-    from BPTK_Py.server import BptkServer
-
-    from model import bptk # assuming your model is in a file called model.py that sets up bptk
-
-    # Calling the BptkServer class
-    application = BptkServer(__name__, bptk)
-
-    if __name__ == "__main__":
-       application.run()
-    ```
-
-    Assuming you save that code in a file called application.py, you can then start the server from the command line as follows:
-
-    ```default
-    export FLASK_ENV=development
-    ```
+    This page is the reference for the constructor and every endpoint. For how to write the
+    server application, start it, and call it from a client - and how to persist its state -
+    see [Running a BPTK Server](../../concepts/running_a_bptk_server/running_a_bptk_server.md).
     """)
     return
 
@@ -101,8 +84,10 @@ def _(mo):
 
 
         * **external_state_adapter** – [ExternalStateAdapter](../api_external_state_adapter/api_external_state_adapter.md).
-        Where instance state is kept when it is not in this process's memory. Without one,
-        state lives and dies with the process.
+        Where instance state is kept outside this process. The server writes to it only
+        with `externalize_state_completely=True`; without that, it only reads an instance
+        it does not hold and deletes one on `stop-instance`, so the state still lives and
+        dies with the process.
 
 
         * **bearer_token** – String.
@@ -113,9 +98,11 @@ def _(mo):
 
 
         * **externalize_state_completely** – Boolean (Default=False).
-        Makes the server **stateless**: with `True` an instance is read back from the adapter
-        on every request instead of kept in memory. It needs an `external_state_adapter`. What
-        that buys: [Running the server statelessly](../api_state_adapters.md#running-the-server-statelessly).
+        Makes the server **stateless**: with `True` an instance is saved to the adapter after
+        every request, dropped from memory and read back on the next one. It needs an
+        `external_state_adapter`, and it is the only setting under which the adapter is
+        written to. What
+        that buys: [Keeping the state outside the process](../../concepts/running_a_bptk_server/running_a_bptk_server.md#keeping-the-state-outside-the-process).
 
     ## agents
 
@@ -131,8 +118,12 @@ def _(mo):
 
     Sessions run System Dynamics scenarios only. The body names the scenario managers, the
     scenarios and the `equations` to simulate; an agent field such as `agents` that carries
-    anything is answered 400. Besides these, the body takes two optional fields:
+    anything is answered 400. Besides these, the body takes three optional fields:
 
+    * **settings** – constants, points and runspecs for the duration of the session, as
+      `{scenario_manager: {scenario: {"constants": .., "points": .., "runspecs": ..}}}`. They
+      do not change the scenarios; a session computes with the values its scenarios had when
+      it began.
     * **backend** – `"python"` or `"rust"`, and it decides the engine for the **whole
       session**: a session keeps the engine it started on for its lifetime. Omit it and the
       server's own default applies. An unknown value is rejected with 400 rather than
@@ -141,6 +132,11 @@ def _(mo):
       **stochastic** session that has to survive a restart: with a seed the resumed session
       replays identically, without one the numbers after the restart are different ones.
       The Python engine ignores it.
+
+    A value in `settings` that is no number, or a name the model does not have, is answered
+    400 with a message naming the scenario, the name and, where there is one, the name that
+    was probably meant - here and on `run`, `run-step` and `run-steps`; `stream-steps` names
+    it in the body. A refused step leaves the session where it was.
 
     A session asking for `"rust"` on a model the engine cannot take starts, and then fails
     on its **first step** with 400 and a message naming the reason - on `run-step` and
@@ -243,12 +239,6 @@ def _(mo):
 
     Arguments: None
 
-    ## load-state
-
-    **GET /load-state**
-
-    Loads all instances using the external state adapter
-
     ## metrics
 
     **GET /metrics**
@@ -267,11 +257,16 @@ def _(mo):
 
     Given a JSON dictionary that defines the relevant simulation scenarios and equations, this endpoint runs those scenarios and returns the data generated by the simulations.
 
+    The `settings` of a request - constants, points and runspecs by scenario manager and
+    scenario - hold for that request only; they do not stay in the scenario for the next one.
+
     ## run-step
 
     **POST /{instance_uuid}/run-step**
 
     This endpoint advances the relevant scenarios by one timestep and returns the data for that timestep.
+
+    Its `settings` set constants and points from this step on.
 
     Arguments:
 
@@ -290,12 +285,6 @@ def _(mo):
         instance_uuid: string
 
             The id of the instance to advance.
-
-    ## save-state
-
-    **GET /save-state**
-
-    Save all instances with the provided external state adapter.
 
     ## scenarios
 
@@ -355,305 +344,6 @@ def _(mo):
 
     >     The id of the instance to stream.
     """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    # Usage
-
-    The following illustrates how to use the BPTK REST API. To get started you first need to start the server for the customer acquisition model from a Terminal console by running the `run_server.sh` script in this directory. The server should then be running on port 5000.
-    """)
-    return
-
-
-@app.cell
-def _():
-    # find documentation for the requests library on https://docs.python-requests.org/
-    import requests
-    import json
-
-    return (requests,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## List scenarios
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Get a list of scenarios that the server knows about:
-    """)
-    return
-
-
-@app.cell
-def _(requests):
-    response = requests.get("http://localhost:5000/scenarios")
-    return (response,)
-
-
-@app.cell
-def _(response):
-    response
-    return
-
-
-@app.cell
-def _(response):
-    response.json()
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## List equations
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Get the equations known to the dashboard scenario:
-    """)
-    return
-
-
-@app.cell
-def _(requests):
-    response_1 = requests.post(
-        url='http://localhost:5000/equations',
-        json={'scenarioManager': 'sddsl_customer_acquisition', 'scenario': 'interactive_scenario'},
-    )
-    return (response_1,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Check the response
-    """)
-    return
-
-
-@app.cell
-def _(response_1):
-    response_1
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Read the response content
-    """)
-    return
-
-
-@app.cell
-def _(response_1):
-    response_1.json()
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## Run some scenarios
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Get some data for a scenario and some equations:
-    """)
-    return
-
-
-@app.cell
-def _(requests):
-    response_2 = requests.post(
-        url='http://localhost:5000/run',
-        json={
-            'scenario_managers': ['sddsl_customer_acquisition'],
-            'scenarios': ['base', 'low_word_of_mouth', 'high_word_of_mouth', 'interactive_scenario'],
-            'equations': ['customers', 'customer_acquisition', 'market_saturation'],
-            'settings': {'sddsl_customer_acquisition': {'interactive_scenario': {'constants': {'word_of_mouth_success': 0.5}}}},
-        },
-    )
-    return (response_2,)
-
-
-@app.cell
-def _(response_2):
-    response_2
-    return
-
-
-@app.cell
-def _(response_2):
-    response_2.json()['sddsl_customer_acquisition']['base']['equations']['market_saturation']
-    return
-
-
-@app.cell
-def _(requests):
-    response_3 = requests.post(url='http://localhost:5000/start-instance')
-    return (response_3,)
-
-
-@app.cell
-def _(response_3):
-    response_3
-    return
-
-
-@app.cell
-def _(response_3):
-    instance_uuid = response_3.json()['instance_uuid']
-    return (instance_uuid,)
-
-
-@app.cell
-def _(instance_uuid):
-    instance_uuid
-    return
-
-
-@app.cell
-def _(instance_uuid, requests):
-    response_4 = requests.post(
-        url=f'http://localhost:5000/{instance_uuid}/begin-session',
-        json={
-            'scenario_managers': ['sddsl_customer_acquisition'],
-            'scenarios': ['interactive_scenario'],
-            'equations': ['customers', 'word_of_mouth_success'],
-        },
-    )
-    return (response_4,)
-
-
-@app.cell
-def _(response_4):
-    response_4
-    return
-
-
-@app.cell
-def _(response_4):
-    response_4.json()
-    return
-
-
-@app.cell
-def _(instance_uuid, requests):
-    response_5 = requests.post(url=f'http://localhost:5000/{instance_uuid}/run-step')
-    return (response_5,)
-
-
-@app.cell
-def _(response_5):
-    response_5
-    return
-
-
-@app.cell
-def _(response_5):
-    response_5.json()
-    return
-
-
-@app.cell
-def _(instance_uuid, requests):
-    response_6 = requests.post(
-        url=f'http://localhost:5000/{instance_uuid}/run-step',
-        json={'settings': {'sddsl_customer_acquisition': {'interactive_scenario': {'constants': {'word_of_mouth_success': 0.7}}}}},
-    )
-    return (response_6,)
-
-
-@app.cell
-def _(response_6):
-    response_6.json()
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    You can start as many instances as you like - typically one for every user that starts an interactive session via a front-end. Let's start another session to illustrate this.
-    """)
-    return
-
-
-@app.cell
-def _(requests):
-    response_7 = requests.post(url='http://localhost:5000/start-instance')
-    return (response_7,)
-
-
-@app.cell
-def _(response_7):
-    another_instance_uuid = response_7.json()['instance_uuid']
-    return (another_instance_uuid,)
-
-
-@app.cell
-def _(another_instance_uuid):
-    another_instance_uuid
-    return
-
-
-@app.cell
-def _(another_instance_uuid, requests):
-    response_8 = requests.post(
-        url=f'http://localhost:5000/{another_instance_uuid}/begin-session',
-        json={
-            'scenario_managers': ['sddsl_customer_acquisition'],
-            'scenarios': ['interactive_scenario'],
-            'equations': ['customers', 'word_of_mouth_success'],
-        },
-    )
-    return
-
-
-@app.cell
-def _(another_instance_uuid, requests):
-    response_9 = requests.post(
-        url=f'http://localhost:5000/{another_instance_uuid}/run-step',
-        json={'settings': {'sddsl_customer_acquisition': {'interactive_scenario': {'constants': {'word_of_mouth_success': 0.1}}}}},
-    )
-    return (response_9,)
-
-
-@app.cell
-def _(response_9):
-    response_9.json()
-    return
-
-
-@app.cell
-def _(instance_uuid, requests):
-    response_10 = requests.post(
-        url=f'http://localhost:5000/{instance_uuid}/run-step',
-        json={'settings': {'sddsl_customer_acquisition': {'interactive_scenario': {'constants': {'word_of_mouth_success': 0.07}}}}},
-    )
-    return (response_10,)
-
-
-@app.cell
-def _(response_10):
-    response_10.json()
     return
 
 

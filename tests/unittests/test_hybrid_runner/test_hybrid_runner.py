@@ -140,8 +140,8 @@ class TestHybridRunner(unittest.TestCase):
 
         hybridRunner = HybridRunner(scenario_manager_factory="testScenarioManagerFactory")
 
-        self.assertTrue(hybridRunner.run_scenario(abm_results_dict={}, return_format=None, scenarios=[]).equals(pd.DataFrame()))
-        hybridRunner.run_scenario(abm_results_dict={},return_format=None,scenarios={"scenario1","scenario2"})
+        self.assertTrue(hybridRunner.run_scenarios(abm_results_dict={}, return_format=None, scenarios=[]).equals(pd.DataFrame()))
+        hybridRunner.run_scenarios(abm_results_dict={},return_format=None,scenarios={"scenario1","scenario2"})
 
         content = read_log()
 
@@ -157,10 +157,10 @@ class TestHybridRunner(unittest.TestCase):
         hybridRunner = HybridRunner(scenario_manager_factory=sm)
 
         #return format="json" without agent_properties
-        result = hybridRunner.run_scenario(abm_results_dict={},
+        result = hybridRunner.run_scenarios(abm_results_dict={},
                                         return_format="json",
                                         scenarios=["test"],
-                                        scenario_managers=["ABMsmSimpleProjectManagement"],
+                                        scenario_manager="ABMsmSimpleProjectManagement",
                                         agents=["task"],
                                         agent_states=["open"],
                                         agent_property_types=["total"])
@@ -168,10 +168,10 @@ class TestHybridRunner(unittest.TestCase):
         self.assertEqual(result,{'ABMsmSimpleProjectManagement': {'test': {'agents': {'task': {'open': {0: 18, 1: 17, 2: 16, 3: 15, 4: 13, 5: 12}}}}}})
 
         #return format="dict" without agent_properties
-        result = hybridRunner.run_scenario(abm_results_dict={},
+        result = hybridRunner.run_scenarios(abm_results_dict={},
                                         return_format="dict",
                                         scenarios=["test"],
-                                        scenario_managers=["ABMsmSimpleProjectManagement"],
+                                        scenario_manager="ABMsmSimpleProjectManagement",
                                         agents=["task"],
                                         agent_states=["open"],
                                         agent_property_types=["total"])        
@@ -179,10 +179,10 @@ class TestHybridRunner(unittest.TestCase):
         self.assertTrue(result["ABMsmSimpleProjectManagement"]["test"]["agents"]["task"]["open"].equals(pd.DataFrame({"open": [18, 17, 16, 15, 13, 12]})["open"]))
 
         #return format="dict" with agent_properties
-        result = hybridRunner.run_scenario(abm_results_dict={},
+        result = hybridRunner.run_scenarios(abm_results_dict={},
                                         return_format="dict",
                                         scenarios=["test"],
-                                        scenario_managers=["ABMsmSimpleProjectManagement"],
+                                        scenario_manager="ABMsmSimpleProjectManagement",
                                         agents=["task"],
                                         agent_states=["open"],
                                         agent_property_types=["mean","max","min","total"],
@@ -259,15 +259,15 @@ class TestHybridRunner(unittest.TestCase):
         scenario = sm.get_scenario("ABMsmSimpleProjectManagement", "test")
 
         # First run to populate statistics so the second call does not re-run it.
-        hybridRunner.run_scenario(abm_results_dict={}, return_format="df",
-                                  scenarios=["test"], scenario_managers=["ABMsmSimpleProjectManagement"],
+        hybridRunner.run_scenarios(abm_results_dict={}, return_format="df",
+                                  scenarios=["test"], scenario_manager="ABMsmSimpleProjectManagement",
                                   agents=["task"], agent_states=["open"], agent_property_types=["total"])
 
         # Simulate a cancelled/unfinished run.
         scenario.scheduler.progress = 0.5
 
-        result = hybridRunner.run_scenario(abm_results_dict={}, return_format="df",
-                                           scenarios=["test"], scenario_managers=["ABMsmSimpleProjectManagement"],
+        result = hybridRunner.run_scenarios(abm_results_dict={}, return_format="df",
+                                           scenarios=["test"], scenario_manager="ABMsmSimpleProjectManagement",
                                            agents=["task"], agent_states=["open"], agent_property_types=["total"])
 
         # The only scenario was skipped -> nothing to concatenate -> empty frame.
@@ -281,8 +281,8 @@ class TestHybridRunner(unittest.TestCase):
         clear_log()
 
         with patch.object(scenario, "statistics", return_value={}):
-            result = hybridRunner.run_scenario(abm_results_dict={}, return_format="df",
-                                               scenarios=["test"], scenario_managers=["ABMsmSimpleProjectManagement"],
+            result = hybridRunner.run_scenarios(abm_results_dict={}, return_format="df",
+                                               scenarios=["test"], scenario_manager="ABMsmSimpleProjectManagement",
                                                agents=["task"], agent_states=["open"], agent_property_types=["total"])
 
         self.assertTrue(result.equals(pd.DataFrame()))

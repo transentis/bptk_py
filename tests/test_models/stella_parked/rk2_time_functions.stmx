@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" xmlns:isee="http://iseesystems.com/XMILE">
+	<header>
+		<smile version="1.0" namespace="std, isee"/>
+		<name>rk2_time_functions</name>
+		<vendor>isee systems, inc.</vendor>
+		<product version="1.9.2" lang="en">Stella Architect</product>
+	</header>
+	<sim_specs method="RK2" time_units="Months" isee:instantaneous_flows="false">
+		<start>0</start>
+		<stop>10</stop>
+		<dt reciprocal="true">2</dt>
+	</sim_specs>
+	<model>
+		<variables>
+			<stock name="s_time">
+				<eqn>0</eqn>
+				<inflow>f_time</inflow>
+			</stock>
+			<stock name="s_dt">
+				<eqn>0</eqn>
+				<inflow>f_dt</inflow>
+			</stock>
+			<stock name="s_step_on">
+				<eqn>0</eqn>
+				<inflow>f_step_on</inflow>
+			</stock>
+			<stock name="s_step_off">
+				<eqn>0</eqn>
+				<inflow>f_step_off</inflow>
+			</stock>
+			<stock name="s_pulse_on">
+				<eqn>0</eqn>
+				<inflow>f_pulse_on</inflow>
+			</stock>
+			<stock name="s_pulse_off">
+				<eqn>0</eqn>
+				<inflow>f_pulse_off</inflow>
+			</stock>
+			<stock name="s_pulse_repeat">
+				<eqn>0</eqn>
+				<inflow>f_pulse_repeat</inflow>
+			</stock>
+			<stock name="s_ramp_on">
+				<eqn>0</eqn>
+				<inflow>f_ramp_on</inflow>
+			</stock>
+			<stock name="s_ramp_off">
+				<eqn>0</eqn>
+				<inflow>f_ramp_off</inflow>
+			</stock>
+			<stock name="s_ramp_end">
+				<eqn>0</eqn>
+				<inflow>f_ramp_end</inflow>
+			</stock>
+			<stock name="s_sinwave">
+				<eqn>0</eqn>
+				<inflow>f_sinwave</inflow>
+			</stock>
+			<stock name="s_coswave">
+				<eqn>0</eqn>
+				<inflow>f_coswave</inflow>
+			</stock>
+			<stock name="s_if_time">
+				<eqn>0</eqn>
+				<inflow>f_if_time</inflow>
+			</stock>
+			<stock name="s_gf_time">
+				<eqn>0</eqn>
+				<inflow>f_gf_time</inflow>
+			</stock>
+			<stock name="s_counter">
+				<eqn>0</eqn>
+				<inflow>f_counter</inflow>
+			</stock>
+			<stock name="s_time_loop">
+				<eqn>1</eqn>
+				<inflow>f_time_loop</inflow>
+			</stock>
+			<flow name="f_time">
+				<eqn>TIME</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_dt">
+				<eqn>DT</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_step_on">
+				<eqn>STEP(10, 2)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_step_off">
+				<eqn>STEP(10, 2.25)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_pulse_on">
+				<eqn>PULSE(5, 3, 0)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_pulse_off">
+				<eqn>PULSE(5, 3.25, 0)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_pulse_repeat">
+				<eqn>PULSE(2, 1, 1.5)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_ramp_on">
+				<eqn>RAMP(1, 4)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_ramp_off">
+				<eqn>RAMP(1, 4.25)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_ramp_end">
+				<eqn>RAMP(1, 2, 6.25)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_sinwave">
+				<eqn>SINWAVE(1, 4)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_coswave">
+				<eqn>COSWAVE(1, 4)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_if_time">
+				<eqn>IF TIME &gt; 2.25 THEN 1 ELSE 0</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_gf_time">
+				<eqn>TIME</eqn>
+				<non_negative/>
+				<gf>
+					<xscale min="0" max="10"/>
+					<yscale min="0" max="10"/>
+					<ypts>0,2,8,3,6,1</ypts>
+				</gf>
+			</flow>
+			<flow name="f_counter">
+				<eqn>COUNTER(0, 4)</eqn>
+				<non_negative/>
+			</flow>
+			<flow name="f_time_loop">
+				<eqn>s_time_loop * TIME * 0.05</eqn>
+				<non_negative/>
+			</flow>
+			<aux name="a_time">
+				<eqn>TIME</eqn>
+			</aux>
+			<aux name="a_step_off">
+				<eqn>STEP(10, 2.25)</eqn>
+			</aux>
+			<aux name="a_pulse_off">
+				<eqn>PULSE(5, 3.25, 0)</eqn>
+			</aux>
+			<aux name="a_reads_f_time">
+				<eqn>f_time</eqn>
+			</aux>
+			<aux name="a_reads_f_pulse_off">
+				<eqn>f_pulse_off</eqn>
+			</aux>
+			<aux name="a_reads_s_time">
+				<eqn>s_time</eqn>
+			</aux>
+		</variables>
+		<views>
+			<view isee:show_pages="false" background="white" page_width="1400" page_height="1000" type="stock_flow">
+				<stock x="350" y="100" name="s_time"/>
+				<stock x="350" y="250" name="s_dt"/>
+				<stock x="350" y="400" name="s_step_on"/>
+				<stock x="350" y="550" name="s_step_off"/>
+				<stock x="350" y="700" name="s_pulse_on"/>
+				<stock x="350" y="850" name="s_pulse_off"/>
+				<stock x="350" y="1000" name="s_pulse_repeat"/>
+				<stock x="350" y="1150" name="s_ramp_on"/>
+				<stock x="350" y="1300" name="s_ramp_off"/>
+				<stock x="350" y="1450" name="s_ramp_end"/>
+				<stock x="350" y="1600" name="s_sinwave"/>
+				<stock x="350" y="1750" name="s_coswave"/>
+				<stock x="350" y="1900" name="s_if_time"/>
+				<stock x="350" y="2050" name="s_gf_time"/>
+				<stock x="350" y="2200" name="s_counter"/>
+				<stock x="350" y="2350" name="s_time_loop"/>
+				<flow label_side="bottom" x="238.75" y="100" name="f_time">
+					<pts>
+						<pt x="150" y="100"/>
+						<pt x="327.5" y="100"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="250" name="f_dt">
+					<pts>
+						<pt x="150" y="250"/>
+						<pt x="327.5" y="250"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="400" name="f_step_on">
+					<pts>
+						<pt x="150" y="400"/>
+						<pt x="327.5" y="400"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="550" name="f_step_off">
+					<pts>
+						<pt x="150" y="550"/>
+						<pt x="327.5" y="550"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="700" name="f_pulse_on">
+					<pts>
+						<pt x="150" y="700"/>
+						<pt x="327.5" y="700"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="850" name="f_pulse_off">
+					<pts>
+						<pt x="150" y="850"/>
+						<pt x="327.5" y="850"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="1000" name="f_pulse_repeat">
+					<pts>
+						<pt x="150" y="1000"/>
+						<pt x="327.5" y="1000"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="1150" name="f_ramp_on">
+					<pts>
+						<pt x="150" y="1150"/>
+						<pt x="327.5" y="1150"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="1300" name="f_ramp_off">
+					<pts>
+						<pt x="150" y="1300"/>
+						<pt x="327.5" y="1300"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="1450" name="f_ramp_end">
+					<pts>
+						<pt x="150" y="1450"/>
+						<pt x="327.5" y="1450"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="1600" name="f_sinwave">
+					<pts>
+						<pt x="150" y="1600"/>
+						<pt x="327.5" y="1600"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="1750" name="f_coswave">
+					<pts>
+						<pt x="150" y="1750"/>
+						<pt x="327.5" y="1750"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="1900" name="f_if_time">
+					<pts>
+						<pt x="150" y="1900"/>
+						<pt x="327.5" y="1900"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="2050" name="f_gf_time">
+					<pts>
+						<pt x="150" y="2050"/>
+						<pt x="327.5" y="2050"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="2200" name="f_counter">
+					<pts>
+						<pt x="150" y="2200"/>
+						<pt x="327.5" y="2200"/>
+					</pts>
+				</flow>
+				<flow label_side="bottom" x="238.75" y="2350" name="f_time_loop">
+					<pts>
+						<pt x="150" y="2350"/>
+						<pt x="327.5" y="2350"/>
+					</pts>
+				</flow>
+				<aux x="80" y="2560" name="a_time"/>
+				<aux x="220" y="2560" name="a_step_off"/>
+				<aux x="360" y="2560" name="a_pulse_off"/>
+				<aux x="500" y="2560" name="a_reads_f_time"/>
+				<aux x="640" y="2560" name="a_reads_f_pulse_off"/>
+				<aux x="780" y="2560" name="a_reads_s_time"/>
+				<connector uid="1" angle="0">
+					<from>s_time_loop</from>
+					<to>f_time_loop</to>
+				</connector>
+				<connector uid="2" angle="0">
+					<from>f_time</from>
+					<to>a_reads_f_time</to>
+				</connector>
+				<connector uid="3" angle="0">
+					<from>f_pulse_off</from>
+					<to>a_reads_f_pulse_off</to>
+				</connector>
+				<connector uid="4" angle="0">
+					<from>s_time</from>
+					<to>a_reads_s_time</to>
+				</connector>
+			</view>
+		</views>
+	</model>
+</xmile>

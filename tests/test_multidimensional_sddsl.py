@@ -1129,6 +1129,35 @@ class TestNamedDot:
         with pytest.raises(Exception, match="same column labels in every row " + operation):
             build(ragged)
 
+    def test_arr_sum_over_all_cells_of_a_ragged_expression(self):
+        """`(r * 2).arr_sum()` over a named matrix with different labels per row used to
+        raise "Arrayed equation a1 does not exist!" - `array_leaves` read every row with
+        the first row's columns. Aggregating over every cell needs no rectangular shape;
+        `r.arr_sum()` already worked, the expression did not."""
+        model = Model(starttime=0, stoptime=1, dt=1, name="ragged_sum")
+        ragged = model.constant("ragged")
+        ragged.setup_named_matrix({"a": {"a1": 1.0, "a2": 2.0},
+                                   "b": {"b1": 3.0, "b2": 4.0}})
+        plain = model.converter("plain")
+        plain.equation = ragged.arr_sum()
+        scaled = model.converter("scaled")
+        scaled.equation = (ragged * 2).arr_sum()
+
+        assert plain(0) == pytest.approx(10.0)
+        assert scaled(0) == pytest.approx(20.0)
+
+    @pytest.mark.requires_rust
+    def test_arr_sum_over_all_cells_of_a_ragged_expression_on_rust(self):
+        model = Model(starttime=0, stoptime=1, dt=1, name="ragged_sum_rust")
+        ragged = model.constant("ragged")
+        ragged.setup_named_matrix({"a": {"a1": 1.0, "a2": 2.0},
+                                   "b": {"b1": 3.0, "b2": 4.0}})
+        scaled = model.converter("scaled")
+        scaled.equation = (ragged * 2).arr_sum()
+
+        frame = model.simulate(["scaled"], backend="rust")
+        assert frame["scaled"].iloc[0] == pytest.approx(20.0)
+
 
 class TestDimensionSelector:
     """The `dimensions` argument on `arr_sum` / `arr_prod`.

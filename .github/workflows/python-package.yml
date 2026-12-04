@@ -9,6 +9,13 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  # publish.yml runs these same checks before it builds, rather than a copy of them
+  workflow_call:
+    inputs:
+      browser:
+        description: "Run the suite in Pyodide as well"
+        type: boolean
+        default: true
 
 jobs:
   test-linux:
@@ -183,14 +190,6 @@ jobs:
       run: |
         uv run pytest
 
-  # The browser as a fourth platform. Linux, macOS and Windows above test
-  # the code on that OS against an editable install; this does the same for
-  # Emscripten, where BPTK now ships a wheel. No wheel is involved: the source
-  # tree is mounted into Pyodide, exactly as `pip install -e .` mounts it there.
-  #
-  # The Rust engine is absent by construction and tests/conftest.py handles the
-  # rest - it drops what the platform cannot do (threads, subprocesses, the
-  # compiled engine) and skips nothing on any other platform.
   audit:
     # What `just audit` does: every dependency in uv.lock against the advisory
     # databases. Here, so a vulnerable pin fails in this repository rather than
@@ -208,8 +207,20 @@ jobs:
         uv export --frozen --all-extras --all-groups --no-emit-project --no-hashes -q \
           | uvx pip-audit --no-deps --disable-pip --progress-spinner off -r /dev/stdin
 
+  # The browser as a fourth platform. Linux, macOS and Windows above test
+  # the code on that OS against an editable install; this does the same for
+  # Emscripten, where BPTK now ships a wheel. No wheel is involved: the source
+  # tree is mounted into Pyodide, exactly as `pip install -e .` mounts it there.
+  #
+  # The Rust engine is absent by construction and tests/conftest.py handles the
+  # rest - it drops what the platform cannot do (threads, subprocesses, the
+  # compiled engine) and skips nothing on any other platform.
   browser:
     name: Test (Browser, Pyodide)
+    # Called from publish.yml without it: the tagged commit has passed it on main and in
+    # the public repository already. A push has no inputs and runs it. Compared as text:
+    # the missing input of a push is null, and null equals false in an expression
+    if: ${{ format('{0}', inputs.browser) != 'false' }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
